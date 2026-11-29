@@ -23,6 +23,7 @@ export const SIDEBAR = [
             ["docs/extensions/inbox.md", "Delivering outside data"],
             ["docs/extensions/turn-notes.md", "Turn notes"],
             ["docs/extensions/relay.md", "Relay connectors"],
+            ["docs/extensions/surfaces.md", "Surfaces: components and A2UI"],
             ["docs/extensions/workspaces.md", "Execution environments for workspaces"],
             ["docs/extensions/app.md", "Adding to the app"],
             ["docs/extensions/routes.md", "Routes"],
@@ -73,6 +74,7 @@ export const SIDEBAR = [
         items: [
             ["docs/index.md", "Documentation map"],
             ["CONTRIBUTING.md", "Contributing"],
+            ["docs/running.md", "Launcher and remote access"],
             ["docs/docker.md", "Docker and Podman"],
             ["docs/systemd.md", "systemd service"],
             ["docs/windows.md", "Windows installer"],

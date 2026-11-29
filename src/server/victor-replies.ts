@@ -11,18 +11,20 @@ export async function recordInputSource(
     requestId: string,
     source: InputSource,
     context: Context,
-): Promise<void> {
-    await app.harness.commit(async (tx) => {
+): Promise<boolean> {
+    return app.harness.commit(async (tx) => {
         // An input admitted before this feature has no source record: a retry must not relabel it as voice.
         const existing = await tx.submissionByRequest(id, requestId);
 
         if (existing !== undefined) {
-            return;
+            return true;
         }
 
         const recorded = await tx.doc(InputSourceDoc, id, requestId, null);
 
         recorded.source ??= source;
+
+        return false;
     }, context);
 }
 

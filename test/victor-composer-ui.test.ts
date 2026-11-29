@@ -12,6 +12,7 @@ import type { BrowserPage } from "../src/server/browser/page.ts";
 import { VIEWPORTS } from "../src/server/browser/viewport.ts";
 import { createHandler } from "../src/server/http.ts";
 import { type App, cleanUp, newSession, openApp, owner, root, until, work } from "./helpers.ts";
+import { clickNavigation } from "./navigation-click.ts";
 
 const chromium = findBrowser();
 const real = { skip: chromium === undefined ? "no Chromium-based browser" : false };
@@ -294,12 +295,13 @@ test(
         await type("Typed");
         await activate("spoken");
         await page.setViewport(VIEWPORTS.desktop);
-        await see(
-            `!!document.querySelector('nav[aria-label="Sessions and tools"] button[aria-label="Design"]')`,
-        );
-        await run(
-            `document.querySelector('nav[aria-label="Sessions and tools"] button[aria-label="Design"]').click()`,
-        );
+        const tools = '[data-nav="tools"]';
+        const design = '.nav-menu .rail-ext[title="Design"]';
+
+        await see(`!!document.querySelector(${JSON.stringify(tools)})`);
+        await clickNavigation(page, { selector: tools });
+        await see(`!!document.querySelector(${JSON.stringify(design)})`);
+        await clickNavigation(page, { selector: design });
         await see(`!!document.querySelector('.dsn-idea')`);
         assert.equal(await value("victor.state.phase"), "listening");
         const idea = await value(`document.querySelector('.dsn-idea').textContent.trim()`);
@@ -375,10 +377,12 @@ test("a late queued edit releases Victor before restoring words and files", real
     await fresh();
     const started = Promise.withResolvers<void>();
     const finish = Promise.withResolvers<void>();
-    const path = join(app.workspace.uploadDirectory(first), "lzx-1234abcd-queued.txt");
-    const attachment = { path, name: "queued.txt", mime: "text/plain", size: 3 };
+    const attachment = JSON.parse(
+        await page.evaluate(`
+        return JSON.stringify(await pocket.actions.upload(new File(["abc"], "queued.txt", { type: "text/plain" })));
+    `),
+    );
 
-    writeFileSync(path, "abc");
     model.setResponses([
         async () => {
             started.resolve();
@@ -875,7 +879,7 @@ test(
 
             fits(off, width, "off");
             assert.equal(off.chip, true);
-            assert.equal(off.plan, off.composerWidth > 340, `${width}px Plan visibility`);
+            assert.equal(off.plan, off.composerWidth > 480, `${width}px inline Plan visibility`);
             assert.equal(off.thinking, off.composerWidth > 420, `${width}px thinking visibility`);
             const draft = "Preserve these unfinished words " + "longword".repeat(30);
 
@@ -939,7 +943,9 @@ test("Victor and extension buttons fit across composer breakpoints", real, async
                 addVictorButtons(${count});
                 document.querySelector('.composer').style.width = '${width + 2}px';
             `);
-            await see(`document.querySelectorAll('.ext-composer-button').length === ${count}`);
+            const inline = width > 480 ? count : 0;
+
+            await see(`document.querySelectorAll('.ext-composer-button').length === ${inline}`);
 
             for (const busy of [false, true]) {
                 await run(
@@ -962,6 +968,7 @@ test("Victor and extension buttons fit across composer breakpoints", real, async
                         }),
                         chip: !!rect && rect.width > 0,
                         extensions: controls.filter(button => button.matches('.ext-composer-button')).length,
+                        more: controls.some(button => button.matches('.more-button')),
                         above: !chip || chip.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.top - 4)),
                         below: !chip || chip.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.bottom + 4)),
                         extensionHits: controls.filter(button => button.matches('.ext-composer-button')).every(button => {
@@ -976,11 +983,8 @@ test("Victor and extension buttons fit across composer breakpoints", real, async
                 assert.equal(measured.overflow, false, context);
                 assert.equal(measured.contained, true, context);
                 assert.equal(measured.chip, !busy, context);
-                assert.equal(
-                    measured.extensions,
-                    busy && count === 1 && width > 340 && width <= 480 ? 0 : count,
-                    context,
-                );
+                assert.equal(measured.extensions, inline, context);
+                assert.equal(measured.more, width <= 480, context);
                 assert.equal(measured.above, true, context);
                 assert.equal(measured.below, true, context);
                 assert.equal(measured.extensionHits, true, context);
@@ -1004,7 +1008,7 @@ test("extension buttons preserve Victor controls while waiting for a reply", rea
     await fresh();
     await see(`window.victorKeysLoaded === true`);
     await run(`addVictorButtons(2)`);
-    await see(`document.querySelectorAll('.ext-composer-button').length === 2`);
+    await see(`document.querySelector('.more-button') !== null`);
     await activate("");
     await beginVoiceSubmit();
     await run(`pocket.store.set({ view: { ...pocket.store.state.view, live: { busy: true } } })`);
@@ -1012,7 +1016,22 @@ test("extension buttons preserve Victor controls while waiting for a reply", rea
     await phase("waiting");
     fits(await layout(), VIEWPORTS.mobile.width, "waiting with extension buttons");
     assert.equal(await value(`document.querySelector('.composer textarea').readOnly`), true);
-    assert.equal(await value(`document.querySelector('.attach-button').disabled`), true);
+    await run(`document.querySelector('.more-button').click()`);
+    await see(`document.querySelector('.more-sheet') !== null`);
+    assert.equal(
+        await value(
+            `document.querySelectorAll('.more-sheet button[aria-label^="Layout button "]').length`,
+        ),
+        2,
+    );
+    assert.equal(
+        await value(
+            `(document.querySelector('.attach-button') ?? document.querySelector('.more-sheet [data-item="core:attach"]'))?.disabled`,
+        ),
+        true,
+    );
+    await run(`pocket.closeSheet()`);
+    await see(`document.querySelector('.more-sheet') === null`);
     assert.equal(await value(`document.querySelector('.send-button').disabled`), true);
     assert.equal(
         await value(`document.querySelector('.stop-button').getBoundingClientRect().width > 0`),

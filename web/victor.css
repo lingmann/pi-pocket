@@ -110,15 +110,9 @@
     }
 }
 
-/* The only neighbouring-control overrides: give up optional labels as this composer narrows. */
+/* Give up the thinking label as this composer narrows. */
 @container composer (max-width: 420px) {
     [data-part~="composer-tools"]:has(.victor-chip) .model-level {
-        display: none;
-    }
-}
-
-@container composer (max-width: 340px) {
-    [data-part~="composer-tools"]:has(.victor-chip) [data-part~="plan-chip"] {
         display: none;
     }
 }
