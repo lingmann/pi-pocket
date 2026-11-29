@@ -5,8 +5,79 @@ import { api, attempt, closeSheet, notify, sessionUnread } from "./store.js";
 import { html, Loader, Sheet, Switch } from "./ui.js";
 import { registerWorker } from "./service-worker.js";
 
-const workerSupported = "serviceWorker" in navigator;
-const supported = workerSupported && "PushManager" in globalThis && "Notification" in globalThis;
+const supported =
+    "serviceWorker" in navigator && "PushManager" in globalThis && "Notification" in globalThis;
+
+let syncedUser = null;
+let syncingUser = null;
+
+/**
+ * Re-binds an already-granted browser push subscription with the server once per sign-in, without prompting.
+ * Handles upgrades (e.g. 0.30.x -> 0.31.0 where legacy subscriptions without device bindings were dropped) while
+ * respecting explicit opt-out (turning notifications off unsubscribes in the browser, so `getSubscription()` is null).
+ */
+export function syncPushSubscription(state) {
+    const userId = state?.me?.id;
+
+    if (
+        !userId ||
+        userId === syncedUser ||
+        userId === syncingUser ||
+        !supported ||
+        !isSecureContext
+    ) {
+        return;
+    }
+
+    if (Notification.permission !== "granted") {
+        syncedUser = userId;
+
+        return;
+    }
+
+    syncingUser = userId;
+
+    void (async () => {
+        try {
+            const registration = await registerWorker();
+
+            if (!registration) {
+                syncedUser = userId;
+
+                return;
+            }
+
+            const current = await registration.pushManager.getSubscription();
+
+            if (!current) {
+                syncedUser = userId;
+
+                return;
+            }
+
+            const info = await api("push");
+
+            if (
+                !info?.publicKey ||
+                info.endpoint === current.endpoint ||
+                !sameKey(current, info.publicKey)
+            ) {
+                syncedUser = userId;
+
+                return;
+            }
+
+            await api("push/subscribe", { subscription: current.toJSON() });
+            syncedUser = userId;
+        } catch {
+            // Transient network or auth errors leave `syncedUser` unset so the next connected update retries.
+        } finally {
+            if (syncingUser === userId) {
+                syncingUser = null;
+            }
+        }
+    })();
+}
 
 /** The count on the icon, null until this page sets it: the service worker may have set one meanwhile. */
 let badged = null;
@@ -159,10 +230,18 @@ export function NotificationsSheet() {
                     userVisibleOnly: true,
                     applicationServerKey: keyBytes(info.publicKey),
                 });
-                const result = await api("push/subscribe", { subscription: current.toJSON() });
+                await api("push/subscribe", { subscription: current.toJSON() });
+                const updated = await api("push");
 
                 setSubscription(current);
-                setInfo({ ...info, devices: result.devices });
+                setInfo(updated);
+
+                if (updated.endpoint !== current.endpoint) {
+                    throw new Error(
+                        "This browser did not keep its notification sign-in. Turn notifications on again.",
+                    );
+                }
+
                 notify("info", "Notifications are on for this device.");
             } finally {
                 setBusy(false);
@@ -194,7 +273,7 @@ export function NotificationsSheet() {
             notify("info", "Test sent. It shows as a system notification.");
         });
 
-    const on = Boolean(subscription);
+    const on = Boolean(subscription && subscription.endpoint === info?.endpoint);
 
     return html`<${Sheet}
         title="Notifications"

@@ -79,14 +79,19 @@ type Internal =
     | "schedules"
     | "sessionCleanup"
     | "background"
+    | "jobSupervision"
     | "goals"
     | "browsers"
     | "memory"
     | "victorReplyMode"
+    | "surfaces"
+    | "canSteer"
     | "toolNames"
     | "stopToolCall"
     | "waitsForLimit"
-    | "alertOwner";
+    | "alertOwner"
+    | "classifyRunOutcome"
+    | "redactHidden";
 
 type PublicHost = Pick<PocketHost, keyof Host>;
 

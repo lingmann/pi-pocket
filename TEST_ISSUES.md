@@ -208,3 +208,10 @@ Observed on macOS, Node 24.22.3, and Chromium with the release's locked dependen
 The four `app.test.ts` waits for streaming output or a stopped run passed when selected in isolation. The two Victor configuration timeouts, two session-cleanup timeouts, and three check-only updater timeouts also passed on selected reruns. The composer suite again saw intermittent failures in late queued editing and restoring an errored Victor draft after navigation; both passed on selected reruns, and the new annotated-turn playback case passed. These reruns do not establish a cause or a fix.
 
 Upstream now selects `127.0.0.1` on macOS for the Ask and Notes fixtures and rejects listen errors instead of hanging. Both reached browser interaction or startup without `EADDRNOTAVAIL`. Ask still lost `bob` in the same-call check recorded under 0.28.0, and Notes reported the recorded `Browser.getVersion` startup timeout. No pristine-upstream comparison was performed.
+
+## v0.31.0: grouped waits and incomplete asset validation
+
+Observed on macOS with Node 24.22.3 and Chromium. The original release was not tested separately.
+
+- The grouped Victor run timed out waiting for the first scripted model request in **a committed change reaches a controlled tool continuation** (`victor-extension-config.test.ts`) and **a typed follow-up waits while voice survives a tool round** (`victor-reply-style.test.ts`). Both passed in about 3 seconds each when the active suites were narrowed. The shared upload-receipt test **failed edits preserve queued and held inputs** and the workflow-defaults test **enabled workflows with no chosen classifier** also passed on the narrower run. These reruns do not establish what caused the earlier waits.
+- `victor-assets.test.ts` passed deterministic preparation but hit 120-second parent-case limits in receipt repair and archive rejection, matching the earlier asset-test timeout pattern. The broad run was stopped while the asset and fork-workflow workers were still active. The preparer and fork scripts were unchanged; their complete suites remain unverified for this merge.
