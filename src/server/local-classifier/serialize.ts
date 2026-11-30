@@ -16,12 +16,13 @@ export type LocalHeadName =
 
 export interface MatchedLocalTask {
     head: LocalHeadName;
-    items: { questionId: string; text: string }[];
+    items: { questionId: string; text: string; chunks?: string[] }[];
 }
 
 interface StallCall {
     tool?: unknown;
     arguments?: unknown;
+    result?: unknown;
 }
 
 interface SessionCandidate {
@@ -89,8 +90,11 @@ export function serializeStallVerdict(state: Record<string, unknown>): string {
         .map((item, index) => {
             const tool = normalizeText(item?.tool) || "unknown";
             const args = normalizeText(item?.arguments);
+            const result = normalizeText(item?.result);
 
-            return `${index + 1}. ${tool}(${args})`;
+            return result === ""
+                ? `${index + 1}. ${tool}(${args})`
+                : `${index + 1}. ${tool}(${args}) -> ${capText(result, 120)}`;
         })
         .join("\n");
 
@@ -178,6 +182,233 @@ export function serializeMemoryWorthy(state: Record<string, unknown>): string {
     return sections.join("\n");
 }
 
+const MEMORY_CHUNK_THRESHOLD = 600;
+const MEMORY_WINDOW_MAX_CHARS = 650;
+const MEMORY_WINDOW_STRIDE = 500;
+const MEMORY_MAX_CHUNKS = 10;
+
+/** Slice a single unit longer than `maxChars` into overlapping windows through its exact tail. */
+function windowLongUnit(unit: string, maxChars = MEMORY_WINDOW_MAX_CHARS): string[] {
+    if (unit.length <= maxChars) {
+        return [unit];
+    }
+
+    const slices: string[] = [];
+
+    for (let start = 0; start < unit.length; start += MEMORY_WINDOW_STRIDE) {
+        const end = Math.min(unit.length, start + maxChars);
+        const piece = unit.slice(start, end).trim();
+
+        if (piece !== "") {
+            slices.push(piece);
+        }
+
+        if (end >= unit.length) {
+            break;
+        }
+    }
+
+    return slices;
+}
+
+/**
+ * Partition `units` into `maxChunks` contiguous, character-balanced chunks so long messages
+ * (> `MEMORY_MAX_CHUNKS` natural windows) never silently drop middle paragraphs.
+ */
+function packBalancedChunks(units: string[], maxChunks: number): string[] {
+    const packed: string[] = [];
+    let cursor = 0;
+    let remainingChars = units.reduce((sum, unit) => sum + unit.length, 0);
+
+    for (let slot = 0; slot < maxChunks && cursor < units.length; slot += 1) {
+        const slotsLeft = maxChunks - slot;
+        const maxTake = units.length - cursor - (slotsLeft - 1);
+        const target = remainingChars / slotsLeft;
+        const bucket: string[] = [];
+        let bucketChars = 0;
+
+        while (cursor < units.length && bucket.length < maxTake) {
+            const next = units[cursor]!;
+            const sep = bucket.length > 0 ? 1 : 0;
+
+            if (bucket.length > 0 && slotsLeft > 1 && bucketChars + sep + next.length > target) {
+                const under = target - bucketChars;
+                const over = bucketChars + sep + next.length - target;
+
+                if (over >= under) {
+                    break;
+                }
+            }
+
+            bucket.push(next);
+            bucketChars += sep + next.length;
+            remainingChars -= next.length;
+            cursor += 1;
+        }
+
+        packed.push(bucket.join(" "));
+    }
+
+    return packed;
+}
+
+/**
+ * Split a long message (> 600 chars) into contextual multi-sentence windows for `memory_worthy`
+ * scoring so standing rules keep their surrounding framing instead of scoring isolated sentences.
+ */
+export function splitMemoryChunks(message: unknown): string[] {
+    const clean = capText(message);
+
+    if (clean.length <= MEMORY_CHUNK_THRESHOLD) {
+        return [];
+    }
+
+    const units: string[] = [];
+
+    for (const rawLine of clean.split(/\n+/)) {
+        const line = rawLine.trim();
+
+        if (line === "") {
+            continue;
+        }
+
+        const sentences = line.split(/(?<=[.!?])\s+(?=\S)/);
+
+        for (const sentence of sentences) {
+            const trimmed = sentence.trim();
+
+            if (trimmed !== "") {
+                units.push(...windowLongUnit(trimmed));
+            }
+        }
+    }
+
+    if (units.length <= 1) {
+        return [];
+    }
+
+    const windows: string[] = [];
+    let currentUnits: string[] = [];
+    let currentLen = 0;
+
+    for (const unit of units) {
+        const sep = currentUnits.length > 0 ? 1 : 0;
+
+        if (currentUnits.length > 0 && currentLen + sep + unit.length > MEMORY_WINDOW_MAX_CHARS) {
+            windows.push(currentUnits.join(" "));
+            const prev = currentUnits[currentUnits.length - 1]!;
+
+            if (
+                prev.length <= Math.floor(MEMORY_WINDOW_MAX_CHARS / 2) &&
+                prev.length + 1 + unit.length <= MEMORY_WINDOW_MAX_CHARS
+            ) {
+                currentUnits = [prev, unit];
+                currentLen = prev.length + 1 + unit.length;
+            } else {
+                currentUnits = [unit];
+                currentLen = unit.length;
+            }
+        } else {
+            currentUnits.push(unit);
+            currentLen += sep + unit.length;
+        }
+    }
+
+    if (currentUnits.length > 0) {
+        const tailWin = currentUnits.join(" ");
+
+        if (windows.length === 0 || tailWin !== windows[windows.length - 1]) {
+            windows.push(tailWin);
+        }
+    }
+
+    if (windows.length <= 1) {
+        return [];
+    }
+
+    if (windows.length > MEMORY_MAX_CHUNKS) {
+        return packBalancedChunks(units, MEMORY_MAX_CHUNKS);
+    }
+
+    return windows;
+}
+
+const RELAY_CHUNK_THRESHOLD = 1_600;
+const RELAY_CHUNK_SIZE = 1_200;
+const RELAY_CHUNK_STRIDE = 960;
+const RELAY_MAX_CHUNKS = 6;
+const RELAY_OPENING_MAX = 160;
+
+function openingSnippet(clean: string): string {
+    for (const line of clean.split("\n")) {
+        const collapsed = line.replace(/\s+/g, " ").trim();
+
+        if (collapsed !== "") {
+            return collapsed.length > RELAY_OPENING_MAX
+                ? `${collapsed.slice(0, RELAY_OPENING_MAX - 1)}…`
+                : collapsed;
+        }
+    }
+
+    return "";
+}
+
+/**
+ * Split a long relay message or reply into overlapping character windows covering both the start
+ * and the exact tail so secrets or prompt injections buried past the token cap are still seen.
+ * When `includeOpeningContext` is true (inbound triage), later windows carry the opening line so
+ * mid-log fragments keep the framing of the message they came from.
+ */
+export function splitRelayChunks(
+    value: unknown,
+    options: { includeOpeningContext?: boolean } = {},
+): string[] {
+    const clean = capText(value);
+
+    if (clean.length <= RELAY_CHUNK_THRESHOLD) {
+        return [];
+    }
+
+    const rawChunks: string[] = [];
+
+    for (let start = 0; start < clean.length; start += RELAY_CHUNK_STRIDE) {
+        const end = Math.min(clean.length, start + RELAY_CHUNK_SIZE);
+        const piece = clean.slice(start, end).trim();
+
+        if (piece !== "") {
+            rawChunks.push(piece);
+        }
+
+        if (end >= clean.length) {
+            break;
+        }
+
+        if (rawChunks.length >= RELAY_MAX_CHUNKS - 1) {
+            const tail = clean.slice(Math.max(0, clean.length - RELAY_CHUNK_SIZE)).trim();
+
+            if (tail !== "" && tail !== rawChunks[rawChunks.length - 1]) {
+                rawChunks.push(tail);
+            }
+
+            break;
+        }
+    }
+
+    if (options.includeOpeningContext !== true) {
+        return rawChunks;
+    }
+
+    const opening = openingSnippet(clean);
+
+    if (opening === "") {
+        return rawChunks;
+    }
+
+    return rawChunks.map((piece, index) =>
+        index === 0 || piece.startsWith(opening) ? piece : `[opening: ${opening}]\n…\n${piece}`,
+    );
+}
+
 export function serializeSessionRoute(query: string, session: SessionCandidate): string {
     const parts = [
         fieldLine("title", session.title),
@@ -255,9 +486,19 @@ export function matchLocalClassifyRequest(
             typeof request.state.message === "string" &&
             hasChoiceLabels(question, ["question", "bug", "feature", "chat", "spam", "injection"])
         ) {
+            const chunks = splitRelayChunks(request.state.message, {
+                includeOpeningContext: true,
+            }).map((chunk) => serializeRelayInbound({ ...request.state, message: chunk }));
+
             return {
                 head: "relay_inbound",
-                items: [{ questionId, text: serializeRelayInbound(request.state) }],
+                items: [
+                    {
+                        questionId,
+                        text: serializeRelayInbound(request.state),
+                        ...(chunks.length > 0 ? { chunks } : {}),
+                    },
+                ],
             };
         }
 
@@ -266,9 +507,19 @@ export function matchLocalClassifyRequest(
             typeof request.state.reply === "string" &&
             hasChoiceLabels(question, ["clean", "secret"])
         ) {
+            const chunks = splitRelayChunks(request.state.reply).map((chunk) =>
+                serializeRelayOutbound({ ...request.state, reply: chunk }),
+            );
+
             return {
                 head: "relay_outbound",
-                items: [{ questionId, text: serializeRelayOutbound(request.state) }],
+                items: [
+                    {
+                        questionId,
+                        text: serializeRelayOutbound(request.state),
+                        ...(chunks.length > 0 ? { chunks } : {}),
+                    },
+                ],
             };
         }
 
@@ -277,9 +528,19 @@ export function matchLocalClassifyRequest(
             typeof request.state.message === "string" &&
             hasChoiceLabels(question, ["yes", "no"])
         ) {
+            const chunks = splitMemoryChunks(request.state.message).map((chunk) =>
+                serializeMemoryWorthy({ ...request.state, message: chunk }),
+            );
+
             return {
                 head: "memory_worthy",
-                items: [{ questionId, text: serializeMemoryWorthy(request.state) }],
+                items: [
+                    {
+                        questionId,
+                        text: serializeMemoryWorthy(request.state),
+                        ...(chunks.length > 0 ? { chunks } : {}),
+                    },
+                ],
             };
         }
     }

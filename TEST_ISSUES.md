@@ -215,3 +215,13 @@ Observed on macOS with Node 24.22.3 and Chromium. The original release was not t
 
 - The grouped Victor run timed out waiting for the first scripted model request in **a committed change reaches a controlled tool continuation** (`victor-extension-config.test.ts`) and **a typed follow-up waits while voice survives a tool round** (`victor-reply-style.test.ts`). Both passed in about 3 seconds each when the active suites were narrowed. The shared upload-receipt test **failed edits preserve queued and held inputs** and the workflow-defaults test **enabled workflows with no chosen classifier** also passed on the narrower run. These reruns do not establish what caused the earlier waits.
 - `victor-assets.test.ts` passed deterministic preparation but hit 120-second parent-case limits in receipt repair and archive rejection, matching the earlier asset-test timeout pattern. The broad run was stopped while the asset and fork-workflow workers were still active. The preparer and fork scripts were unchanged; their complete suites remain unverified for this merge.
+
+## v0.31.2: Family Explorer and session-menu browser checks
+
+Observed in the merged Victor checkout on macOS, Node 24.22.2, and Chromium. The original release was not tested separately.
+
+- `session-family-ui.test.ts`'s **browse and return at 390×844** twice timed out finding the family toggle in the drawer. The fixture sends Control+B, while the unchanged Apple shortcut handler expects Command+B. With only the fixture key changed in a disposable loader, the case passed.
+- Its desktop variant found the conversation scrolled to 3060 px rather than 95 px after browser Back. It passed on a focused rerun without a code change; the cause remains unverified.
+- `session-row-ui.test.ts`'s **rows draw no hover buttons at any pointer; the menu, a long press, and Shift+F10 give the actions** repeatedly timed out waiting for the keyboard menu. A disposable browser probe saw the shifted F10 keydown on the focused row but no `contextmenu` event. The row handles that event rather than the key directly; the reason Chromium did not emit it remains unverified.
+
+The focused browser group passed 55 of 58 cases, including every Victor composer and cache case. All 9 selected navigation and safe-area cases passed. The focused server, folder-path, and Victor group passed 326 cases and skipped the optional live Pulse Nano bundle check. No unrelated fixes or full-suite run were performed.
