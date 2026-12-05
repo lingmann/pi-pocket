@@ -225,3 +225,12 @@ Observed in the merged Victor checkout on macOS, Node 24.22.2, and Chromium. The
 - `session-row-ui.test.ts`'s **rows draw no hover buttons at any pointer; the menu, a long press, and Shift+F10 give the actions** repeatedly timed out waiting for the keyboard menu. A disposable browser probe saw the shifted F10 keydown on the focused row but no `contextmenu` event. The row handles that event rather than the key directly; the reason Chromium did not emit it remains unverified.
 
 The focused browser group passed 55 of 58 cases, including every Victor composer and cache case. All 9 selected navigation and safe-area cases passed. The focused server, folder-path, and Victor group passed 326 cases and skipped the optional live Pulse Nano bundle check. No unrelated fixes or full-suite run were performed.
+
+## v0.32.0: Intel speech runtime and Assistant browser checks
+
+Observed on Intel macOS, Node 24.22.2, and Chromium during the Victor merge. Selected failures were also run against an unmodified export of the upstream release.
+
+- Five `hush.test.ts` and three `pippen-voice.test.ts` cases failed in both copies. Setup returns HTTP 400 instead of 200, or the status is `unavailable` instead of `ready` or `missing`. The shared ONNX platform check excludes Intel macOS even when the tests supply fake engines. The Hush browser tests also fail; the iOS interruption case sees “No speech heard” instead of the microphone-ended notice. The Pippen browser tests time out waiting for the speech provider to register. Both browser failures reproduced upstream. Pocket Models setup also failed upstream, but the selected baseline case stopped earlier at a missing button, so it does not establish the cause of every merged setup timeout.
+- Five selected `assistant-mode-ui.test.ts` failures also reproduced upstream: no canvas frames on follow-up, desktop mouse hold not opening PiP from the bubble, `Option+Space` where the fixture expects `Alt+Space`, and waits for the shortcut field to lose focus with Tab and the menu to show the chosen keys. The separate layout/inert case failed in the grouped merge run but passed unchanged on a focused merge rerun and in the selected upstream run. The reason for that grouped failure remains unverified.
+
+The broad browser run did not finish. The separate Victor composer, cache, and dictation run passed all 38 cases, including the new Assistant/Victor microphone handoff. Real-device audio and native Hush/Pippen operation on a supported server were not tested.

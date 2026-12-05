@@ -1,6 +1,7 @@
-// Dictation into a message box, with the browser's own speech recognition (the Web Speech API). Words show in the box
-// as they are heard and stay once the browser settles on them; nothing is ever sent by itself. Chrome sends the audio
-// to Google's servers to be recognised; Safari on iOS has it too; Firefox has none, and there the mic does not show.
+// Dictation into a message box, with a module's recognizer (`pocket.dictation`) or the browser's own speech recognition
+// (the Web Speech API). Words show in the box as they are heard and stay once the recognizer settles on them; nothing is
+// ever sent by itself. Chrome sends the audio to Google's servers to be recognised; Safari on iOS has it too; Firefox
+// has none, and there the mic shows only with a module's recognizer.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { notify } from "./store.js";
 import { html, Icon } from "./ui.js";
@@ -8,9 +9,37 @@ import { html, Icon } from "./ui.js";
 /** The browser's recognizer, looked up when used (so a page can stand one in), or undefined where there is none. */
 const Recognizer = () => globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
 
+/** What modules added (`pocket.dictation`), first in the server's order first: set by `extension-ui.js`, once. */
+let provided = () => [];
+
+export function setDictations(list) {
+    provided = list;
+}
+
+/** The recognizer a module gives, `{ label, recognition }`, or undefined: the browser's own is used then. */
+const fromModule = () => provided()[0];
+
+/** A new recognizer: the module's, else the browser's. */
+const recognizer = () => {
+    const module = fromModule();
+
+    if (module) {
+        return module.recognition();
+    }
+
+    const Recognition = Recognizer();
+
+    return new Recognition();
+};
+
+/** Whether a module recognizer (such as Hush) is registered and this page can use the microphone. */
+export const moduleDictationAvailable = () =>
+    globalThis.isSecureContext !== false && fromModule() !== undefined;
+
 /** Whether the mic can work here: a recognizer, and a page browsers give the microphone to (https, or this machine). */
 export const voiceAvailable = () =>
-    globalThis.isSecureContext !== false && typeof Recognizer() === "function";
+    globalThis.isSecureContext !== false &&
+    (fromModule() !== undefined || typeof Recognizer() === "function");
 
 /** What each of the recognizer's errors means for the person; those not here are named as they are. */
 const ERRORS = {
@@ -22,6 +51,15 @@ const ERRORS = {
     "language-not-supported": "This browser cannot recognise your language.",
 };
 
+/** Turn a recognizer's error event into human-readable words. */
+export function dictationErrorText(event) {
+    if (typeof event?.message === "string" && event.message !== "") {
+        return event.message;
+    }
+
+    return ERRORS[event?.error] ?? `Dictation stopped: ${event?.error ?? "unknown error"}.`;
+}
+
 /** The dictation that listens now: one at a time, in the whole app. */
 let current = null;
 /**
@@ -31,17 +69,102 @@ let current = null;
 const boxes = [];
 let dictationBlocked = false;
 
+export const isDictationBlocked = () => dictationBlocked;
+
 /** Victor mode owns local audio while enabled, including errors; block dictation in every box and Alt+V. */
 export function setDictationBlocked(blocked) {
     dictationBlocked = Boolean(blocked);
 
     if (dictationBlocked) {
-        current?.stop(true);
+        wanted = null;
     }
 
     for (const box of boxes) {
+        if (dictationBlocked) {
+            box.stop(true);
+        }
+
         box.setBlocked(dictationBlocked);
     }
+
+    if (dictationBlocked) {
+        current?.stop(true);
+    }
+}
+
+/**
+ * A dictation that a module asked for as it opened a session (`pocket.openConversation(id, { dictate: true })`): that
+ * session's message box starts it when it shows, if it shows in time.
+ */
+let wanted = null;
+const WANTED_MS = 10_000;
+
+/** Whether `self`, a session's box that shows and can take words, is the one a module asked to dictate into. */
+function takesWanted(self) {
+    const element = self.box.current;
+
+    return (
+        wanted !== null &&
+        !document.hidden &&
+        self.conversation !== null &&
+        Number(self.conversation) === wanted.conversationId &&
+        element?.isConnected === true &&
+        !element.readOnly
+    );
+}
+
+/** What `dictateInSession` gives back when nothing is left waiting. */
+const NOTHING_WAITS = Object.freeze({ waits: () => false, cancel: () => {} });
+
+/**
+ * Start dictation in the message box of session `conversationId` now, or when its box shows: the session is on its
+ * way (`pocket.openConversation`). A notice says when dictation cannot work here, or when the box did not show in time.
+ * Gives back `waits()`, whether the box has not taken it yet, and `cancel()`, for when the person goes elsewhere first.
+ */
+export function dictateInSession(conversationId) {
+    if (dictationBlocked) {
+        notify("info", "Turn Victor off to use dictation.");
+
+        return NOTHING_WAITS;
+    }
+
+    if (!voiceAvailable()) {
+        notify("error", "Dictation is not available in this browser.");
+
+        return NOTHING_WAITS;
+    }
+
+    const request = { conversationId: Number(conversationId) };
+
+    wanted = request;
+
+    const box = boxes.findLast(takesWanted);
+
+    if (box) {
+        wanted = null;
+
+        if (!box.recognition) {
+            box.start();
+        }
+
+        return NOTHING_WAITS;
+    }
+
+    setTimeout(() => {
+        if (wanted === request) {
+            wanted = null;
+            notify("info", "Dictation did not start: the session's message box did not show.");
+        }
+    }, WANTED_MS);
+
+    return {
+        waits: () => wanted === request,
+        cancel: () => {
+            if (wanted === request) {
+                wanted = null;
+            }
+        },
+    };
 }
 
 /** Alt+V: start or stop dictation in PiP's box or the newest; false when no box can. */
@@ -99,14 +222,47 @@ function join(before, words, after) {
 }
 
 /**
+ * Read settled and still-coming words from a `SpeechRecognitionEvent.results` list starting at `from`.
+ * Returns the first unsettled index (`first`), the `settled` text, and the `interim` text.
+ */
+function readResults(results, from = 0) {
+    const list = results ?? [];
+    let first = from;
+
+    while (first < list.length && list[first]?.isFinal) {
+        first++;
+    }
+
+    const joinRange = (start, end) => {
+        const words = [];
+
+        for (let index = start; index < end; index++) {
+            const transcript = list[index]?.[0]?.transcript?.trim();
+
+            if (transcript) {
+                words.push(transcript);
+            }
+        }
+
+        return words.join(" ");
+    };
+
+    const settled = joinRange(from, first);
+    const interim = joinRange(first, list.length);
+
+    return { first, settled, interim };
+}
+
+/**
  * Dictation into a textarea (`box`, a ref). `onText(value, caret)` hears each change, as typing does, so the box's own
  * draft saving keeps it. Words go in at the caret while the box has the focus, and after its text when it does not.
  * Returns whether it listens, and `toggle` and `stop` (`stop(true)` drops words not yet settled: for sending, leaving).
  * `top` marks PiP's box, which takes Alt+V while it shows. `place(value, start, end)` may move where words go from the
  * selection `start`..`end`: it gives back `{ text, start, end }` (the text may change, a line added for them), or null
- * to leave them there (the session's box keeps them out of a quote).
+ * to leave them there (the session's box keeps them out of a quote). `conversation` is the session a session's box
+ * writes to, for a dictation a module asks for as it opens that session (`dictateInSession`).
  */
-export function useDictation(box, onText, { top = false, place = null } = {}) {
+export function useDictation(box, onText, { top = false, place = null, conversation = null } = {}) {
     const [listening, setListening] = useState(false);
     const [blocked, setBlocked] = useState(dictationBlocked);
     const hear = useRef(onText);
@@ -121,10 +277,30 @@ export function useDictation(box, onText, { top = false, place = null } = {}) {
             box,
             top,
             setBlocked,
+            conversation: null,
             recognition: null,
-            /** Stop listening: `drop` throws away what is not settled yet, and anything heard after. */
+            /** A recognizer told to stop that is still finishing its last words, until its `onend`. */
+            stopping: null,
+            /** Throw away the words a stopping recognizer has not delivered yet. */
+            discard() {
+                const stopping = this.stopping;
+
+                if (stopping) {
+                    this.stopping = null;
+                    stopping.onresult = null;
+                    stopping.abort();
+                }
+            },
+            /**
+             * Stop listening: the last words may still arrive, until the recognizer ends. `drop` throws away what is
+             * not settled yet, and anything heard after, also from a recognizer already stopping.
+             */
             stop(drop = false) {
                 const recognition = this.recognition;
+
+                if (drop) {
+                    this.discard();
+                }
 
                 if (!recognition) {
                     return;
@@ -141,28 +317,40 @@ export function useDictation(box, onText, { top = false, place = null } = {}) {
                     recognition.onresult = null;
                     recognition.abort();
                 } else {
+                    // Its own words in progress go on arriving for a moment: keep it reachable to be dropped.
+                    this.discard();
+                    this.stopping = recognition;
                     recognition.stop();
                 }
             },
             start() {
                 if (dictationBlocked) {
-                    notify("info", "Turn Victor off to use browser dictation.");
+                    notify("info", "Turn Victor off to use dictation.");
 
                     return;
                 }
 
                 const element = box.current;
-                const Recognition = Recognizer();
 
                 // A read-only box's words are not to change (a send on its way holds them).
-                if (!element || element.readOnly || typeof Recognition !== "function") {
+                if (!element || element.readOnly || !voiceAvailable()) {
+                    return;
+                }
+
+                let recognition;
+
+                try {
+                    recognition = recognizer();
+                } catch (error) {
+                    notify("error", `Dictation did not start: ${error?.message ?? error}`);
+
                     return;
                 }
 
                 current?.stop();
+                // Words still coming from the last dictation would land in this draft.
+                this.discard();
                 current = this;
-
-                const recognition = new Recognition();
 
                 recognition.lang = navigator.language || "en-US";
                 recognition.continuous = true;
@@ -248,24 +436,7 @@ export function useDictation(box, onText, { top = false, place = null } = {}) {
                     }
 
                     // What is settled, then what may still change, from the first result not settled on.
-                    let first = from;
-
-                    while (first < results.length && results[first].isFinal) {
-                        first++;
-                    }
-
-                    const said = (start, end) => {
-                        const words = [];
-
-                        for (let index = start; index < end; index++) {
-                            words.push(results[index][0].transcript.trim());
-                        }
-
-                        return words.filter(Boolean).join(" ");
-                    };
-
-                    const settled = said(from, first);
-                    const coming = said(first, results.length);
+                    const { first, settled, interim: coming } = readResults(results, from);
                     const all = [settled, coming].filter(Boolean).join(" ");
                     const { value, at } = join(base.before, all, base.after);
                     // Where the words still coming start: after the settled ones and a space, or where all start.
@@ -306,16 +477,30 @@ export function useDictation(box, onText, { top = false, place = null } = {}) {
 
                 recognition.onerror = (event) => {
                     // Aborted is this app's own doing; no speech for a while ends a quiet dictation, said once.
+                    // A module's recognizer may say why in its own words.
                     if (event.error !== "aborted") {
                         const level = event.error === "no-speech" ? "info" : "error";
+                        const words =
+                            typeof event.message === "string" && event.message !== ""
+                                ? event.message
+                                : ERRORS[event.error];
 
-                        notify(level, ERRORS[event.error] ?? `Dictation stopped: ${event.error}.`);
+                        notify(level, words ?? `Dictation stopped: ${event.error}.`);
                     }
                 };
 
                 recognition.onend = () => {
+                    if (this.stopping === recognition) {
+                        this.stopping = null;
+                    }
+
                     if (this.recognition === recognition) {
-                        this.stop();
+                        this.recognition = null;
+                        setListening(false);
+
+                        if (current === this) {
+                            current = null;
+                        }
                     }
                 };
 
@@ -340,6 +525,9 @@ export function useDictation(box, onText, { top = false, place = null } = {}) {
 
     const dictation = self.current;
 
+    // PiP's box can become another conversation's, or the board's, while it stays.
+    dictation.conversation = conversation;
+
     // The newest box takes the shortcut while it shows; leaving it ends dictation, as does the tab going out of sight.
     useEffect(() => {
         const hidden = () => document.hidden && dictation.stop();
@@ -354,6 +542,22 @@ export function useDictation(box, onText, { top = false, place = null } = {}) {
             dictation.stop(true);
         };
     }, []);
+    // A dictation a module asked for as it opened this session starts once the box shows and can take words: after the
+    // box's other effects of this draw, as the one that clears the box for a new session stops any dictation.
+    useEffect(() => {
+        if (takesWanted(dictation)) {
+            wanted = null;
+            queueMicrotask(() => {
+                if (
+                    dictation.box.current?.isConnected &&
+                    !dictation.recognition &&
+                    !document.hidden
+                ) {
+                    dictation.start();
+                }
+            });
+        }
+    });
 
     return {
         listening,
@@ -363,6 +567,147 @@ export function useDictation(box, onText, { top = false, place = null } = {}) {
     };
 }
 
+/**
+ * Start a standalone dictation session using ONLY a module recognizer (`pocket.dictation`, e.g. Hush), never the
+ * browser's cloud recognizer. Coordinates with composer dictation (`current`) so only one listens at a time.
+ * Returns `{ stop, abort }`, or null if no module recognizer is available or starting threw.
+ */
+export function startModuleDictation({ onResult, onLevel, onError, onEnd } = {}) {
+    const module = fromModule();
+
+    if (dictationBlocked || globalThis.isSecureContext === false || !module) {
+        return null;
+    }
+
+    let recognition;
+
+    try {
+        recognition = module.recognition();
+    } catch (error) {
+        onError?.({
+            error: "audio-capture",
+            message: `Dictation did not start: ${error?.message ?? error}`,
+        });
+
+        return null;
+    }
+
+    current?.stop(true);
+
+    let finished = false;
+    let aborted = false;
+    let settled = "";
+    let interim = "";
+
+    const handle = {
+        stop(drop = false) {
+            if (drop) {
+                this.abort();
+
+                return;
+            }
+
+            if (finished) {
+                return;
+            }
+
+            try {
+                recognition.stop();
+            } catch {
+                finish();
+            }
+        },
+        abort() {
+            if (finished) {
+                return;
+            }
+
+            aborted = true;
+            recognition.onresult = null;
+            recognition.onlevel = null;
+
+            if (current === handle) {
+                current = null;
+            }
+
+            try {
+                recognition.abort();
+            } catch {
+                // ignore abort failures
+            }
+
+            finish();
+        },
+    };
+
+    const finish = () => {
+        if (finished) {
+            return;
+        }
+
+        finished = true;
+
+        if (current === handle) {
+            current = null;
+        }
+
+        onLevel?.(0);
+        const text = [settled, interim].filter(Boolean).join(" ").trim();
+
+        onEnd?.({ text, aborted });
+    };
+
+    current = handle;
+    recognition.lang = navigator.language || "en-US";
+    recognition.continuous = true;
+    recognition.interimResults = true;
+
+    recognition.onlevel = (level) => {
+        if (!finished && !aborted && typeof level === "number" && Number.isFinite(level)) {
+            onLevel?.(Math.max(0, Math.min(1, level)));
+        }
+    };
+
+    recognition.onresult = (event) => {
+        if (finished || aborted) {
+            return;
+        }
+
+        const next = readResults(event?.results);
+
+        settled = next.settled;
+        interim = next.interim;
+        onResult?.({ settled, interim, text: [settled, interim].filter(Boolean).join(" ") });
+    };
+
+    recognition.onerror = (event) => {
+        if (!aborted) {
+            onError?.(event);
+        }
+    };
+
+    recognition.onend = () => {
+        finish();
+    };
+
+    try {
+        recognition.start();
+    } catch (error) {
+        if (current === handle) {
+            current = null;
+        }
+
+        onError?.({
+            error: "audio-capture",
+            message: `Dictation did not start: ${error?.message ?? error}`,
+        });
+
+        return null;
+    }
+
+    return handle;
+}
+
 /** The mic: starts dictation, and while it listens, stops it. None where the browser cannot recognise speech. */
 export function MicButton({ dictation, class: className = "", size = 17, part, disabled = false }) {
     if (!voiceAvailable()) {
@@ -370,6 +715,14 @@ export function MicButton({ dictation, class: className = "", size = 17, part, d
     }
 
     const { listening, blocked, toggle } = dictation;
+    const by = fromModule()?.label;
+    const title = blocked
+        ? "Turn Victor off to use dictation"
+        : listening
+          ? "Listening: tap to stop (Alt+V)"
+          : by
+            ? `Dictate with ${by} (Alt+V)`
+            : "Dictate (Alt+V)";
 
     return html`<button
         type="button"
@@ -377,7 +730,7 @@ export function MicButton({ dictation, class: className = "", size = 17, part, d
         data-part=${part}
         aria-label="Dictate"
         aria-pressed=${listening ? "true" : "false"}
-        title=${blocked ? "Turn Victor off to use browser dictation" : listening ? "Listening: tap to stop (Alt+V)" : "Dictate (Alt+V)"}
+        title=${title}
         disabled=${blocked || disabled}
         onMouseDown=${(event) => event.preventDefault()}
         onClick=${toggle}

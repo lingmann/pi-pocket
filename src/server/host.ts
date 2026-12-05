@@ -195,6 +195,11 @@ export interface InboxDelivery {
     sender?: { name: string; id?: string; trusted?: boolean };
     /** A cap of messages an hour for one source (`bucket`), counted in memory across every caller; at most 600. */
     limit?: { bucket: string; perHour: number };
+    /**
+     * How the message lands: `steer` joins the run that is going at its next tool round, and `followUp` waits for its
+     * end. Without one it is kept for Pi's next pause.
+     */
+    mode?: "steer" | "followUp";
 }
 
 /**
@@ -245,6 +250,8 @@ export interface ApprovalRequest {
     createdAt: number;
     /** Who Pi was working for when the call asked: set by `Approvals`, not by the asker. */
     requestedBy?: string;
+    /** Only the owner can allow this call; anyone who can steer can still decline it. */
+    ownerOnly?: boolean;
     /**
      * A question for a person instead of a call to allow (`host.ask`): what the card asks, and its fields. Only the
      * person Pi works for answers it; anyone who can steer can decline it. Its values go to the asker, never here.
@@ -735,6 +742,9 @@ export interface PocketHost {
         BackgroundTasks,
         | "start"
         | "read"
+        | "head"
+        | "lines"
+        | "output"
         | "stop"
         | "stopJob"
         | "controlJob"
@@ -742,6 +752,7 @@ export interface PocketHost {
         | "limits"
         | "task"
         | "describe"
+        | "summarizeEnd"
     >;
     /** Sessions' goals: the goals extension runs their checks and counts them. */
     readonly goals: Pick<Goals, "get" | "run" | "record" | "mayContinue">;
@@ -900,8 +911,9 @@ export interface ConversationWebRequest extends WebRequest {
 }
 
 /**
- * What a route answers: a value sent as JSON (undefined sends `{}`). An error made with `web.error` answers with its
- * status and words; any other throw is a 500, whose words only the owner sees.
+ * What a route answers: a value sent as JSON (undefined sends `{}`), or a Web `Response` for binary or streamed
+ * answers. An error made with `web.error` answers with its status and words; any other throw is a 500, whose words
+ * only the owner sees.
  */
 export type WebHandler = (request: WebRequest) => unknown;
 

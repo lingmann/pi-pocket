@@ -220,6 +220,45 @@ test(
     },
 );
 
+// The Assistant shortcut reaches standalone dictation, which the existing composer mic checks do not exercise.
+// This protects an active Victor draft and its exclusive microphone access.
+test(
+    "Assistant leaves Victor listening and can dictate after Victor releases the microphone",
+    real,
+    async () => {
+        await fresh();
+        await see("pocket.store.state.server?.pip === true");
+        await run(`
+        window.assistantStarts = 0;
+        (await import('/voice.js')).setDictations(() => [{ label: 'Test recognizer', recognition: () => ({
+            start() { assistantStarts++; },
+            abort() {},
+            stop() { this.onend?.(); },
+        }) }]);
+        window.pressAssistant = () => document.dispatchEvent(new KeyboardEvent('keydown', {
+            code: 'Space', key: ' ', altKey: true, bubbles: true, cancelable: true,
+        }));
+        window.releaseAssistant = () => document.dispatchEvent(new KeyboardEvent('keyup', {
+            code: 'Space', key: ' ', altKey: true, bubbles: true, cancelable: true,
+        }));
+    `);
+        await type("Typed text");
+        await activate("unfinished speech");
+        await run("pressAssistant()");
+        assert.equal(await value("assistantStarts"), 0);
+        assert.equal(await value("document.querySelector('.assistant-overlay') === null"), true);
+        await run("releaseAssistant(); document.querySelector('.victor-toggle').click()");
+        await phase("off");
+        await see(
+            "document.querySelector('.composer textarea').value === 'Typed text unfinished speech'",
+        );
+        await run("pressAssistant()");
+        await see("assistantStarts === 1");
+        await see("document.querySelector('.assistant-overlay[data-state=listening]') !== null");
+        await run("(await import('/assistant-mode.js')).closeAssistant(); releaseAssistant()");
+    },
+);
+
 test("attachments and an outstanding typed submission prevent activation", real, async () => {
     await fresh();
     await run(

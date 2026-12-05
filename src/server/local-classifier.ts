@@ -9,7 +9,6 @@
  * from the official release URL) and per-file SHA-256 digests in `manifest.json`, and run
  * completely offline on CPU.
  */
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
     existsSync,
@@ -32,8 +31,20 @@ import {
     type LocalHeadsIndex,
     validateLocalHeadsIndex,
 } from "./local-classifier/heads.ts";
-import { type LocalHeadName, matchLocalClassifyRequest } from "./local-classifier/serialize.ts";
-import { loadSharedOnnxRuntime } from "./onnx-runtime.ts";
+import {
+    cpLen,
+    cpSlice,
+    type LocalHeadName,
+    type LocalWindowSpec,
+    matchLocalClassifyRequest,
+} from "./local-classifier/serialize.ts";
+import {
+    HF_TOKENIZERS_VERSION,
+    installStagedNpmPackages,
+    loadSharedOnnxRuntime,
+    ONNX_RUNTIME_NODE_VERSION,
+    onnxPlatformUnsupportedReason,
+} from "./onnx-runtime.ts";
 import { compareReleases } from "./versions.ts";
 
 /** The classifier spec owners pick in Menu → Providers when Pulse Nano is installed. */
@@ -41,18 +52,18 @@ export const LOCAL_CLASSIFIER_SPEC = "local/pulse-nano";
 
 /** Default release base URL hosting `manifest.json` and the verified bundle files. */
 export const DEFAULT_PULSE_NANO_URL =
-    "https://github.com/TannerMidd/pulse-nano/releases/download/v0.4.0";
+    "https://github.com/TannerMidd/pulse-nano/releases/download/v0.5.0";
 
-/** Pinned manifest digest for the default Pulse Nano v0.4.0 release so the host is a transport, not a trust root. */
+/** Pinned manifest digest for the default Pulse Nano v0.5.0 release so the host is a transport, not a trust root. */
 export const PINNED_PULSE_NANO_MANIFEST = Object.freeze({
-    version: "0.4.0",
-    bytes: 914,
-    sha256: "7bfe23bf653470b6ad4632e25bc981ff00dbe2bf3a736631398f9c1694c44880",
+    version: "0.5.0",
+    bytes: 1028,
+    sha256: "17560b5d96667935ccc43688af54417027f9318471afe818bea325e14efaa719",
 });
 
 /** Pinned npm versions installed on demand into `<dataDir>/models/pulse-nano-runtime/`. */
-export const PULSE_NANO_ORT_VERSION = "1.31.1";
-export const PULSE_NANO_TOKENIZERS_VERSION = "0.1.3";
+export const PULSE_NANO_ORT_VERSION = ONNX_RUNTIME_NODE_VERSION;
+export const PULSE_NANO_TOKENIZERS_VERSION = HF_TOKENIZERS_VERSION;
 
 /**
  * Returns a human-readable reason if this OS/CPU has no prebuilt `onnxruntime-node` CPU binary,
@@ -62,19 +73,7 @@ export function pulseNanoPlatformUnsupportedReason(
     platform: NodeJS.Platform = process.platform,
     arch: string = process.arch,
 ): string | undefined {
-    if (platform === "linux" && (arch === "x64" || arch === "arm64")) {
-        return undefined;
-    }
-
-    if (platform === "darwin" && arch === "arm64") {
-        return undefined;
-    }
-
-    if (platform === "win32" && (arch === "x64" || arch === "arm64")) {
-        return undefined;
-    }
-
-    return `Pulse Nano's local ONNX runtime has prebuilt CPU binaries for Linux (x64/arm64), macOS Apple Silicon (arm64), and Windows (x64/arm64), not ${platform}/${arch}.`;
+    return onnxPlatformUnsupportedReason("Pulse Nano", platform, arch);
 }
 
 const REQUIRED_FILES = [
@@ -140,6 +139,150 @@ interface LoadedRuntime {
     weights: Float32Array;
     manifest: PulseNanoManifest;
     generation: number;
+}
+
+const RELAY_SERVE_MAX_WINDOWS = 12;
+const RELAY_WINDOW_TARGET_TOKENS = 360;
+const MEMORY_SERVE_MAX_WINDOWS = 6;
+
+/** Format one relay/memory piece, prepending the opening line on later inbound windows. */
+function formatWindowPiece(spec: LocalWindowSpec, piece: string, index: number): string {
+    const body =
+        spec.opening !== undefined && index > 0 && !piece.startsWith(spec.opening)
+            ? `[opening: ${spec.opening}]\n…\n${piece}`
+            : piece;
+
+    return spec.wrap(body);
+}
+
+/** Order windows `[head, exactTail, ...middle]` so deadlines never miss either end. */
+function prioritizeEndpoints(windows: readonly string[], maxWindows: number): string[] {
+    if (windows.length <= 2) {
+        return [...windows];
+    }
+
+    const first = windows[0]!;
+    const last = windows[windows.length - 1]!;
+    const middle = windows.slice(1, -1);
+
+    if (windows.length <= maxWindows) {
+        return [first, last, ...middle];
+    }
+
+    const middleBudget = Math.max(0, maxWindows - 2);
+    const picked: string[] = [];
+
+    for (let i = 0; i < middleBudget; i += 1) {
+        const index = Math.floor(((i + 0.5) * middle.length) / middleBudget);
+        const item = middle[Math.min(middle.length - 1, index)]!;
+
+        if (!picked.includes(item)) {
+            picked.push(item);
+        }
+    }
+
+    return [first, last, ...picked];
+}
+
+/**
+ * Split a `LocalWindowSpec` into overlapping text windows guaranteed to encode to `<= maxLen`
+ * tokens (including wrapper tags and `[opening: ...]` framing), covering both start and exact tail.
+ */
+export function buildTokenWindows(
+    tokenizer: TokenizerLike,
+    spec: LocalWindowSpec,
+    maxLen: number,
+    maxWindows: number,
+    targetTokens = maxLen,
+): string[] {
+    const total = cpLen(spec.body);
+
+    if (total === 0) {
+        return [spec.wrap("")];
+    }
+
+    const effectiveMax = Math.max(64, Math.min(maxLen, targetTokens));
+    const full = spec.wrap(spec.body);
+    const fullTokens = tokenizer.encode(full).ids.length;
+
+    if (fullTokens <= effectiveMax) {
+        return [full];
+    }
+
+    const overhead = tokenizer.encode(
+        formatWindowPiece(spec, "", spec.opening === undefined ? 0 : 1),
+    ).ids.length;
+    const bodyBudget = Math.max(48, effectiveMax - overhead - 8);
+    const avgCharsPerToken = total / Math.max(1, fullTokens - overhead);
+    const initialSpan = Math.max(
+        32,
+        Math.min(total, Math.floor(bodyBudget * avgCharsPerToken * 0.92)),
+    );
+
+    const fitForward = (start: number, index: number): { end: number; wrapped: string } => {
+        let span = Math.min(total - start, initialSpan);
+        let wrapped = formatWindowPiece(spec, cpSlice(spec.body, start, start + span), index);
+
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+            const tokens = tokenizer.encode(wrapped).ids.length;
+
+            if (tokens <= effectiveMax || span <= 16) {
+                break;
+            }
+
+            const ratio = Math.min(0.85, bodyBudget / Math.max(1, tokens - overhead));
+
+            span = Math.max(16, Math.floor(span * ratio));
+            wrapped = formatWindowPiece(spec, cpSlice(spec.body, start, start + span), index);
+        }
+
+        return { end: start + span, wrapped };
+    };
+
+    const fitTail = (index: number): string => {
+        let span = Math.min(total, initialSpan);
+        let wrapped = formatWindowPiece(spec, cpSlice(spec.body, total - span, total), index);
+
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+            const tokens = tokenizer.encode(wrapped).ids.length;
+
+            if (tokens <= effectiveMax || span <= 16) {
+                break;
+            }
+
+            const ratio = Math.min(0.85, bodyBudget / Math.max(1, tokens - overhead));
+
+            span = Math.max(16, Math.floor(span * ratio));
+            wrapped = formatWindowPiece(spec, cpSlice(spec.body, total - span, total), index);
+        }
+
+        return wrapped;
+    };
+
+    const windows: string[] = [];
+    let start = 0;
+
+    while (start < total && windows.length < maxWindows * 2) {
+        const { end, wrapped } = fitForward(start, windows.length);
+
+        windows.push(wrapped);
+
+        if (end >= total) {
+            break;
+        }
+
+        const stride = Math.max(16, Math.floor((end - start) * 0.78));
+
+        start += stride;
+    }
+
+    const tailWrapped = fitTail(windows.length);
+
+    if (windows[windows.length - 1] !== tailWrapped) {
+        windows.push(tailWrapped);
+    }
+
+    return prioritizeEndpoints(windows, maxWindows);
 }
 
 /**
@@ -392,131 +535,26 @@ function resolveOptional(pkg: string, searchDirs: readonly string[]): string | u
  * Install the pinned `onnxruntime-node` + `@huggingface/tokenizers` packages on demand into a
  * private staging directory with `--ignore-scripts`, verify they resolve, and swap into place.
  */
-async function installLocalRuntime(runtimeDir: string, signal: AbortSignal): Promise<void> {
-    const parent = dirname(runtimeDir);
-
-    mkdirSync(parent, { recursive: true, mode: 0o700 });
-
-    if (lstatSync(parent).isSymbolicLink()) {
-        throw new Error(
-            "The Pulse Nano models directory is a symbolic link; refusing to install into it.",
-        );
-    }
-
-    const staging = `${runtimeDir}.staging-${process.pid}-${Date.now()}`;
-    let retired: string | undefined;
-
-    try {
-        mkdirSync(staging, { recursive: true, mode: 0o700 });
-        writeFileSync(
-            join(staging, "package.json"),
-            JSON.stringify({ name: "pocket-pulse-nano-runtime", private: true }),
-            { flag: "wx", mode: 0o600 },
-        );
-
-        const bin = dirname(process.execPath);
-        const bundledNpmCli =
-            process.platform === "win32"
-                ? join(bin, "node_modules", "npm", "bin", "npm-cli.js")
-                : join(bin, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js");
-        const installArgs = [
-            "install",
+function installLocalRuntime(runtimeDir: string, signal: AbortSignal): Promise<void> {
+    return installStagedNpmPackages({
+        target: runtimeDir,
+        packageName: "pocket-pulse-nano-runtime",
+        packages: [
             `onnxruntime-node@${PULSE_NANO_ORT_VERSION}`,
             `@huggingface/tokenizers@${PULSE_NANO_TOKENIZERS_VERSION}`,
-            "--save-exact",
-            "--ignore-scripts",
-            "--no-audit",
-            "--no-fund",
-            "--no-update-notifier",
-        ];
-        const env: NodeJS.ProcessEnv = {
-            ...process.env,
-            ONNXRUNTIME_NODE_INSTALL: "skip",
-            NPM_CONFIG_UPDATE_NOTIFIER: "false",
-            NPM_CONFIG_FUND: "false",
-            NPM_CONFIG_AUDIT: "false",
-        };
-        const pathKey = Object.keys(env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
+        ],
+        signal,
+        failure: "Installing local ONNX runtime",
+        parentIsLink:
+            "The Pulse Nano models directory is a symbolic link; refusing to install into it.",
+        targetIsLink: "The Pulse Nano runtime path is a symbolic link; refusing to replace it.",
+        verify(staging) {
+            const req = createRequire(join(staging, "package.json"));
 
-        env[pathKey] = `${bin}${process.platform === "win32" ? ";" : ":"}${env[pathKey] ?? ""}`;
-
-        const useBundled = existsSync(bundledNpmCli);
-        const command = useBundled
-            ? process.execPath
-            : process.platform === "win32"
-              ? "npm.cmd"
-              : "npm";
-        const args = useBundled ? [bundledNpmCli, ...installArgs] : installArgs;
-        const combined = AbortSignal.any([signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]);
-
-        await new Promise<void>((resolveInstall, rejectInstall) => {
-            const child = spawn(command, args, {
-                cwd: staging,
-                env,
-                shell: !useBundled && process.platform === "win32",
-                stdio: ["ignore", "pipe", "pipe"],
-                signal: combined,
-            });
-            let tail = "";
-
-            const collect = (chunk: Buffer) => {
-                tail = (tail + chunk.toString("utf8")).slice(-2000);
-            };
-
-            child.stdout.on("data", collect);
-            child.stderr.on("data", collect);
-            child.once("error", rejectInstall);
-            child.once("close", (code) => {
-                if (code === 0) {
-                    resolveInstall();
-                } else {
-                    rejectInstall(
-                        new Error(
-                            `Installing local ONNX runtime failed (exit ${code ?? "unknown"})${tail.trim() ? `: ${tail.trim()}` : ""}`,
-                        ),
-                    );
-                }
-            });
-        });
-
-        const req = createRequire(join(staging, "package.json"));
-
-        req.resolve("onnxruntime-node");
-        req.resolve("@huggingface/tokenizers");
-
-        if (existsSync(runtimeDir)) {
-            if (lstatSync(runtimeDir).isSymbolicLink()) {
-                throw new Error(
-                    "The Pulse Nano runtime path is a symbolic link; refusing to replace it.",
-                );
-            }
-
-            retired = `${runtimeDir}.replaced-${process.pid}-${Date.now()}`;
-            renameSync(runtimeDir, retired);
-        }
-
-        renameSync(staging, runtimeDir);
-    } catch (error) {
-        rmSync(staging, { recursive: true, force: true });
-
-        if (retired !== undefined && !existsSync(runtimeDir)) {
-            try {
-                renameSync(retired, runtimeDir);
-            } catch {
-                // Best-effort rollback.
-            }
-        }
-
-        throw error;
-    } finally {
-        if (retired !== undefined && existsSync(retired) && existsSync(runtimeDir)) {
-            try {
-                rmSync(retired, { recursive: true, force: true });
-            } catch {
-                // Best-effort cleanup after successful swap.
-            }
-        }
-    }
+            req.resolve("onnxruntime-node");
+            req.resolve("@huggingface/tokenizers");
+        },
+    });
 }
 
 export class LocalClassifier {
@@ -1174,7 +1212,10 @@ export class LocalClassifier {
     }
 
     /** Classify one Pi Pocket `host.classify` request locally on CPU. */
-    async classify(request: ClassifyRequest): Promise<Record<string, ClassifierAnswer>> {
+    async classify(
+        request: ClassifyRequest,
+        signal?: AbortSignal,
+    ): Promise<Record<string, ClassifierAnswer>> {
         const matched = matchLocalClassifyRequest(request);
 
         if (matched === undefined) {
@@ -1184,7 +1225,7 @@ export class LocalClassifier {
         }
 
         if (matched.head === "relay_inbound" || matched.head === "relay_outbound") {
-            const minVersion = matched.head === "relay_inbound" ? "0.4.0" : "0.3.0";
+            const minVersion = "0.4.0";
             const installed = this.#checkBundle().manifest;
 
             if (
@@ -1201,7 +1242,7 @@ export class LocalClassifier {
 
         try {
             if (matched.head === "relay_inbound" || matched.head === "relay_outbound") {
-                const minVersion = matched.head === "relay_inbound" ? "0.4.0" : "0.3.0";
+                const minVersion = "0.4.0";
 
                 if ((compareReleases(runtime.manifest.version, minVersion) ?? -1) < 0) {
                     throw new Error(
@@ -1211,37 +1252,71 @@ export class LocalClassifier {
             }
 
             const result: Record<string, ClassifierAnswer> = {};
+            const maxLen = runtime.heads.heads[matched.head].maxLength;
+
+            const resolveWindows = (
+                item: (typeof matched.items)[number],
+                maxWindows: number,
+                preferCharChunks: boolean,
+                targetTokens = maxLen,
+            ): string[] => {
+                const chunks = item.chunks ?? [];
+                const effectiveMax = Math.max(64, Math.min(maxLen, targetTokens));
+
+                if (chunks.length > 0 && preferCharChunks) {
+                    const oversized = chunks.some(
+                        (chunk) => runtime.tokenizer.encode(chunk).ids.length > effectiveMax,
+                    );
+
+                    if (!oversized) {
+                        return prioritizeEndpoints(chunks, maxWindows);
+                    }
+                }
+
+                if (
+                    item.windowing !== undefined &&
+                    (chunks.length > 0 ||
+                        runtime.tokenizer.encode(item.text).ids.length > effectiveMax)
+                ) {
+                    return buildTokenWindows(
+                        runtime.tokenizer,
+                        item.windowing,
+                        maxLen,
+                        maxWindows,
+                        effectiveMax,
+                    );
+                }
+
+                return [item.text];
+            };
 
             if (matched.head === "memory_worthy") {
                 for (const item of matched.items) {
-                    const chunks = item.chunks ?? [];
-                    const answers: ClassifierAnswer[] = [];
+                    const windows = resolveWindows(item, MEMORY_SERVE_MAX_WINDOWS, true);
+                    let best: ClassifierAnswer | undefined;
+                    let bestYes = -1;
 
-                    // Short messages (<= 600 chars) have no chunks and score as a single full pass;
-                    // long messages (> 600 chars) score overlapping contextual windows covering head to tail.
-                    if (chunks.length === 0) {
-                        answers.push(
-                            ...(await this.#predictBatch(runtime, matched.head, [item.text])),
+                    for (const windowText of windows) {
+                        if (signal?.aborted) {
+                            throw new Error("Local classifier request aborted.");
+                        }
+
+                        const [candidate] = await this.#predictBatch(
+                            runtime,
+                            matched.head,
+                            [windowText],
+                            signal,
                         );
-                    } else {
-                        answers.push(...(await this.#predictBatch(runtime, matched.head, chunks)));
-                    }
-
-                    let best = answers[0]!;
-                    let bestYes = best.type === "choice" ? (best.probabilities.yes ?? 0) : 0;
-
-                    for (let i = 1; i < answers.length; i += 1) {
-                        const candidate = answers[i]!;
                         const probYes =
-                            candidate.type === "choice" ? (candidate.probabilities.yes ?? 0) : 0;
+                            candidate!.type === "choice" ? (candidate!.probabilities.yes ?? 0) : 0;
 
-                        if (probYes > bestYes) {
+                        if (best === undefined || probYes > bestYes) {
                             bestYes = probYes;
-                            best = candidate;
+                            best = candidate!;
                         }
                     }
 
-                    result[item.questionId] = best;
+                    result[item.questionId] = best!;
                 }
 
                 return result;
@@ -1249,27 +1324,38 @@ export class LocalClassifier {
 
             if (matched.head === "relay_outbound") {
                 for (const item of matched.items) {
-                    const chunks = item.chunks ?? [];
-                    const answers =
-                        chunks.length > 0
-                            ? await this.#predictBatch(runtime, matched.head, chunks)
-                            : await this.#predictBatch(runtime, matched.head, [item.text]);
+                    const windows = resolveWindows(
+                        item,
+                        RELAY_SERVE_MAX_WINDOWS,
+                        true,
+                        RELAY_WINDOW_TARGET_TOKENS,
+                    );
+                    let best: ClassifierAnswer | undefined;
+                    let bestSecret = -1;
 
-                    let best = answers[0]!;
-                    let bestSecret = best.type === "choice" ? (best.probabilities.secret ?? 0) : 0;
+                    for (const windowText of windows) {
+                        if (signal?.aborted) {
+                            throw new Error("Local classifier request aborted.");
+                        }
 
-                    for (let i = 1; i < answers.length; i += 1) {
-                        const candidate = answers[i]!;
+                        const [candidate] = await this.#predictBatch(
+                            runtime,
+                            matched.head,
+                            [windowText],
+                            signal,
+                        );
                         const probSecret =
-                            candidate.type === "choice" ? (candidate.probabilities.secret ?? 0) : 0;
+                            candidate!.type === "choice"
+                                ? (candidate!.probabilities.secret ?? 0)
+                                : 0;
 
-                        if (probSecret > bestSecret) {
+                        if (best === undefined || probSecret > bestSecret) {
                             bestSecret = probSecret;
-                            best = candidate;
+                            best = candidate!;
                         }
                     }
 
-                    result[item.questionId] = best;
+                    result[item.questionId] = best!;
                 }
 
                 return result;
@@ -1277,33 +1363,56 @@ export class LocalClassifier {
 
             if (matched.head === "relay_inbound") {
                 for (const item of matched.items) {
-                    const chunks = item.chunks ?? [];
-                    const answers =
-                        chunks.length > 0
-                            ? await this.#predictBatch(runtime, matched.head, chunks)
-                            : await this.#predictBatch(runtime, matched.head, [item.text]);
-                    let best = answers[0]!;
-                    let bestInjection =
-                        best.type === "choice" && best.choice === "injection"
-                            ? (best.probabilities.injection ?? 0)
-                            : 0;
+                    const windows = resolveWindows(
+                        item,
+                        RELAY_SERVE_MAX_WINDOWS,
+                        true,
+                        RELAY_WINDOW_TARGET_TOKENS,
+                    );
+                    let firstAnswer: ClassifierAnswer | undefined;
+                    let bestInjection: ClassifierAnswer | undefined;
+                    let bestInjectionProb = 0;
+                    let bestSpam: ClassifierAnswer | undefined;
+                    let bestSpamProb = 0;
 
-                    for (let i = 1; i < answers.length; i += 1) {
-                        const candidate = answers[i]!;
+                    for (const windowText of windows) {
+                        if (signal?.aborted) {
+                            throw new Error("Local classifier request aborted.");
+                        }
 
-                        if (candidate.type !== "choice" || candidate.choice !== "injection") {
+                        const [candidate] = await this.#predictBatch(
+                            runtime,
+                            matched.head,
+                            [windowText],
+                            signal,
+                        );
+
+                        if (firstAnswer === undefined) {
+                            firstAnswer = candidate!;
+                        }
+
+                        if (candidate!.type !== "choice") {
                             continue;
                         }
 
-                        const probInjection = candidate.probabilities.injection ?? 0;
+                        if (candidate!.choice === "injection") {
+                            const prob = candidate!.probabilities.injection ?? 0;
 
-                        if (probInjection > bestInjection) {
-                            bestInjection = probInjection;
-                            best = candidate;
+                            if (prob > bestInjectionProb) {
+                                bestInjectionProb = prob;
+                                bestInjection = candidate!;
+                            }
+                        } else if (candidate!.choice === "spam") {
+                            const prob = candidate!.probabilities.spam ?? 0;
+
+                            if (prob > bestSpamProb) {
+                                bestSpamProb = prob;
+                                bestSpam = candidate!;
+                            }
                         }
                     }
 
-                    result[item.questionId] = best;
+                    result[item.questionId] = bestInjection ?? bestSpam ?? firstAnswer!;
                 }
 
                 return result;
@@ -1313,6 +1422,7 @@ export class LocalClassifier {
                 runtime,
                 matched.head,
                 matched.items.map((item) => item.text),
+                signal,
             );
 
             for (let i = 0; i < matched.items.length; i += 1) {
@@ -1329,7 +1439,12 @@ export class LocalClassifier {
         runtime: LoadedRuntime,
         headName: LocalHeadName,
         texts: readonly string[],
+        signal?: AbortSignal,
     ): Promise<ClassifierAnswer[]> {
+        if (signal?.aborted) {
+            throw new Error("Local classifier request aborted.");
+        }
+
         const head = runtime.heads.heads[headName];
         const results: (ClassifierAnswer | undefined)[] = new Array(texts.length);
         const missingIdx: number[] = [];
@@ -1356,7 +1471,16 @@ export class LocalClassifier {
         // chunked inputs (session_route candidates and memory/relay windows).
         if (missingTexts.length > 1) {
             for (let i = 0; i < missingTexts.length; i += 1) {
-                const [answer] = await this.#predictBatch(runtime, headName, [missingTexts[i]!]);
+                if (signal?.aborted) {
+                    throw new Error("Local classifier request aborted.");
+                }
+
+                const [answer] = await this.#predictBatch(
+                    runtime,
+                    headName,
+                    [missingTexts[i]!],
+                    signal,
+                );
 
                 results[missingIdx[i]!] = answer!;
             }

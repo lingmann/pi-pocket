@@ -6,7 +6,7 @@ The audit started from fork main `54be8820f459aa7921710340e41437af1c3a9b75` (inc
 
 ## Cross-machine invariants
 
-1. **Ownership outlives audio.** Every phase except `off`, including `error`, owns the draft and blocks ordinary dictation. An owner must still observe page departure and conversation/permission changes after its audio resources are released. Returning unsent text happens before a departing page can lose it. See VSM-1.
+1. **Ownership outlives audio.** Every phase except `off`, including `error`, owns the draft and blocks dictation and Assistant mode. An owner must still observe page departure and conversation/permission changes after its audio resources are released. Returning unsent text happens before a departing page can lose it. See VSM-1.
 2. **No automatic duplicate.** The composer copy is consumed synchronously before POST. Once delivery might have happened, neither disable nor an uncertain response restores a sendable copy. Only a definite rejection restores it. Victor never retries a POST automatically.
 3. **Separate lifetimes.** `delivery` survives local teardown; `pending` does not. Thus `off + deliveryPending` and `error + deliveryPending` are valid, not contradictions. An unresolved POST blocks activation tab-wide and ordinary Send only in its originating conversation.
 4. **Half duplex.** Capture is disconnected before synthesis/playback. Replaying keeps the unfinished recognition stream but stops microphone capture. Cues do not enter the capture graph.
@@ -246,7 +246,7 @@ Preparation verifies hashes; the HTTP handler checks size/layout, not a full blo
 
 ## 11. Durable input source and reply-style selection
 
-Sources: [`src/server/victor-replies.ts`](../src/server/victor-replies.ts), [`src/server/commands.ts`](../src/server/commands.ts), `recordInputSource`, `copyInputSources`, `victorReplyMode`; [`src/server/docs.ts`](../src/server/docs.ts), `InputSourceDoc`.
+Sources: [`src/server/victor-replies.ts`](../src/server/victor-replies.ts), `recordInputSource`, `copyInputSources`, `victorReplyMode`; [`src/server/commands.ts`](../src/server/commands.ts), input admission; [`src/server/commands/queue.ts`](../src/server/commands/queue.ts), Stop and Interrupt; [`src/server/docs.ts`](../src/server/docs.ts), `InputSourceDoc`.
 
 Per-request states: **unrecorded**, **reserved text/victor**, **admitted**, **placed**, **settled**; legacy admitted requests may have no source record. Source is immutable even though submission placement changes.
 
