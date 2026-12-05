@@ -51,6 +51,7 @@ const ORDER = [
     "agent-teams.ts",
     "schedules.ts",
     "background.ts",
+    "antigravity.ts",
     "goals.ts",
     "plan.ts",
     "anthropic-subscription.ts",
@@ -74,6 +75,8 @@ const ORDER = [
     "design.ts",
     "tool-search.ts",
     "gondolin.ts",
+    "hush.ts",
+    "pippen-voice.ts",
 ];
 
 /** The built-in modules' names (their files' without `.ts`): a drop-in with one of them is never loaded. */
@@ -93,6 +96,9 @@ const OFF_BY_DEFAULT = new Set([
     "relay-triage.ts",
     "run-outcomes.ts",
     "gondolin.ts",
+    "hush.ts",
+    "pippen-voice.ts",
+    "antigravity.ts",
 ]);
 const TITLES: Record<string, string> = {
     "prompt.ts": "System prompt",
@@ -103,6 +109,7 @@ const TITLES: Record<string, string> = {
     "agent-teams.ts": "Agent Teams",
     "schedules.ts": "Scheduled messages",
     "background.ts": "Background tasks",
+    "antigravity.ts": "Antigravity",
     "goals.ts": "Done when",
     "plan.ts": "Plan mode",
     "anthropic-subscription.ts": "Claude subscription billing",
@@ -126,6 +133,8 @@ const TITLES: Record<string, string> = {
     "design.ts": "Design",
     "tool-search.ts": "Tool search",
     "gondolin.ts": "Gondolin sandboxes",
+    "hush.ts": "Hush",
+    "pippen-voice.ts": "Pippen voice",
 };
 
 /**
@@ -149,6 +158,7 @@ export const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
     "team",
     "schedule",
     "background",
+    "antigravity",
     "codemode",
     "tool_search",
     "memory",
