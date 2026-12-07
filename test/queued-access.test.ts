@@ -211,6 +211,7 @@ test("a prepared input requires current steering access at admission", async () 
         harness: { commit: (fn: (t: typeof tx) => unknown) => fn(tx) },
         now: () => 0,
         turnNotes: {
+            hasAnnotators: true,
             submit: () => {
                 available = false;
             },

@@ -87,6 +87,10 @@ Later activations reuse cached assets but still take time to initialize. Updates
 
 Merge upstream through [the fork workflow](fork-workflow.md), then deploy the reviewed fork manually. `PI_POCKET_UPDATES_REPO` can change the discovery source, but cannot enable installation. The upstream update and rollback code remains in place to keep future merges small; Victor does not initiate those updates.
 
+[Upstream 0.33.0](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.33.0) upgrades to Pi and Chord 1.8.0, makes Agent Teams reports more reliable, and adds a shared team and subagent bar, cross-device read status, and optional Hush Accurate dictation. [0.33.1](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.33.1) preserves the end of long tool results in compaction, lets leads retrieve the full text of clipped worker reports, and reduces prompt replay on supported providers. Hush Accurate runs on the server and does not change Victor’s on-device speech.
+
+**Before deploying 0.33 from 0.32 or older:** stop the complete launcher and back up the full Pocket data folder before the first start. Pi Durable 1.8.0 migrates `pocket.sqlite` to schema 3, which 0.32 cannot read. To roll back, restore the pre-upgrade backup with the server stopped. Install the locked dependencies with `npm ci`, prepare Victor’s assets, and start the fork from the checkout.
+
 [Upstream 0.32.0](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.32.0) adds hold-to-talk Assistant mode for PiP, optional server-side Hush dictation and Pippen voice, Pocket Models, and the opt-in Antigravity subagent. Sessions you talk to lead by default when Agent Teams is enabled; use **Lead** in the extension's settings to change this. Victor still talks directly to the open session with on-device audio. [Upstream 0.31.3](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.31.3) adds webhook delivery modes, per-model gateway rate limits, and stronger Relay screening. If you use Pulse Nano, update its weights to v0.5.0 in **Menu → Pocket Models**.
 
 Upstream 0.31.2 restores collapse-first linked-session trees and brings Pulse Nano to v0.4.0. If you already use Pulse Nano, update its weights in **Menu → Providers** to enable local Relay inbound screening. That button updates classifier weights, not Pi Pocket. Upstream 0.31.1 adds rail shortcuts and Docker self-updates; the latter do not apply to Victor's checkout setup. See the upstream release notes for [0.31.2](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.31.2) and [0.31.1](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.31.1).
@@ -207,7 +211,7 @@ Victor's input-source records and reply-style settings declare the checkpoint po
 
 ### Check-only update boundary
 
-`src/server/app.ts` sets the `UpdatesOptions.checkOnly` explanation unconditionally. `src/server/updates.ts` skips release preparation and installation-specific status checks in this mode, reports that explanation as the blocker, and rejects `apply` before discovery or side effects. `src/server/host.ts` exposes the policy to `src/server/extensions/updates.ts`, which omits the automatic-install setting. The existing browser module displays `installKind` and uses the blocker to disable installation; keep its UI and upstream recovery implementation unchanged. Preserve upstream's `setBeta` and `beta` host members alongside `checkOnly`: the beta setting changes discovery only, and beta cautions still appear in check-only status.
+`src/server/app.ts` sets the `UpdatesOptions.checkOnly` explanation unconditionally. `src/server/updates.ts` skips release preparation and installation-specific status checks in this mode, reports that explanation as the blocker, and rejects `apply` before discovery or side effects. `src/server/host.ts` exposes the policy to `src/server/extensions/updates.ts`, which omits the automatic-install setting. The existing browser module displays `installKind` and uses the blocker to disable installation. Settings guidance must not point Victor users to an auto-install control. Keep the upstream recovery implementation. Preserve upstream's `setBeta` and `beta` host members alongside `checkOnly`: the beta setting changes discovery only, and beta cautions still appear in check-only status.
 
 ### Composer handoff boundary
 
@@ -221,7 +225,7 @@ The controller's `enable` contract documents when validation, consumption, and p
 
 ### Focused test coverage
 
-[`victor-updates.test.ts`](../test/victor-updates.test.ts) covers check-only release discovery without fetching commits, direct and HTTP installation refusal, scheduled checks with a stale auto-install setting, and settings after extension reload. Keep upstream updater and route coverage in `updates.test.ts` and `updates-routes.test.ts`.
+[`victor-updates.test.ts`](../test/victor-updates.test.ts) covers check-only release discovery without fetching commits, direct and HTTP installation refusal, scheduled checks with a stale auto-install setting, and settings after extension reload. Upstream updater behavior is covered by [`updates.test.ts`](../test/updates.test.ts).
 
 This is a starting point for selecting tests by affected behavior, not a requirement to run every listed suite. Changes to a shared contract also need its upstream tests. Keep failure signatures and their baseline evidence in [TEST_ISSUES.md](../TEST_ISSUES.md), not in this map.
 

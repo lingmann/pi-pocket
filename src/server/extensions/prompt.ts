@@ -8,10 +8,18 @@
 import { statSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { getDocsPath, loadProjectContextFiles, type Skill } from "@earendil-works/pi-coding-agent";
-import { defineExtension, type PromptInput, section } from "@earendil-works/pi-durable";
+import {
+    defineExtension,
+    GenerationTask,
+    hook,
+    type PromptInput,
+    section,
+    type ToolExecutionApi,
+} from "@earendil-works/pi-durable";
 import { APP_ROOT } from "../config.ts";
 import type { PocketHost } from "../host.ts";
 import { workspaceScheme } from "../paths.ts";
+import { compactSystemReplays } from "../prompt-replay.ts";
 
 const PREAMBLE = `You are Pi, a coding agent in Pi Pocket, a durable, multiplayer web app. People talk to you from a browser, often a phone, and several can share one conversation. When more than one person uses this server, each message starts with [from: Name].
 
@@ -20,8 +28,8 @@ You work in the conversation's working directory. Your work is durable: after a 
 const GUIDELINES = `- Keep replies short and easy to read on a small screen. Lead with the answer; use short paragraphs, lists, and small code blocks.
 - Look at files with read, not cat or sed. Use edit for precise changes and write for new files or full rewrites.
 - Show file paths clearly.
-- Before you say work is done, check it: run its tests, build, or app, and read the result. Say plainly what you did not check; never claim a check you did not run.
-- To show an image file from this machine, embed it: ![short description](/absolute/or/relative/path.png). Files the user attaches are saved on the server; the message lists their paths.
+- Before you say work is done, check it: run the tests, build, or app that cover what you changed, and read the result; run a check again only after a change it covers. Do not repeat a check that a worker ran and reported. Say plainly what you did not check; never claim a check you did not run.
+- To show an image file from this machine, embed it: ![short description](/absolute/or/relative/path.png). Files the user attaches are saved on the server; the message lists their paths. Prefer one viewport-sized image over tall full-page stacks unless asked.
 - Before something destructive or irreversible, say what it will do. A guard may ask a human to approve risky commands; if a call is blocked, do not try to get around the block.
 - A message with the marker "[via PiP]" or "[via linked session …]" at its start (after any "[from: Name]" or "[scheduled]") comes from another agent. Write your answer to it, and what you send back to that agent, in the language that agent wrote in (for a linked session, the text between the <linked-session-message> tags), not the language of the marker or the notes around it. In English, use ASD-STE100 (Simplified Technical English) at about 80% adherence: short sentences (25 words or fewer), one idea each, main point first, active voice, simple tenses, articles kept, no contractions or idioms, "must" for a rule and "can" for an ability, numerals, one word for one thing, names of commands, files, and identifiers exact in backticks, every fact kept. In another language, keep the same short, plain style. Answer messages without the marker as usual, also later in the same session.`;
 
@@ -158,6 +166,9 @@ export default function createPrompt(host: PocketHost) {
                 tag: false,
             }),
             section("environment", (input) => {
+                // Keep volatile runtime facts (boot time, build/HEAD state, host load, heavy jobs) out of the system
+                // prompt so they never rewrite the leading prefix across turns or restarts; Pi can fetch them on
+                // demand with the background tool's `runtime` action.
                 const base = `Working directory: ${cwdOf(input)}\nPlatform: ${process.platform}`;
 
                 // Off by default: a date in the system prompt changes once a day and rewrites the whole prompt cache.
@@ -170,6 +181,28 @@ export default function createPrompt(host: PocketHost) {
                 const pad = (n: number) => String(n).padStart(2, "0");
 
                 return `${base}\nToday: ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+            }),
+        ],
+        hooks: [
+            hook(GenerationTask, {
+                beforeRequest: async (request, api, context) => {
+                    const runtime = api as typeof api & Partial<Pick<ToolExecutionApi, "agent">>;
+                    const ref = (await runtime.agent?.(context))?.model;
+                    const model =
+                        ref === undefined
+                            ? undefined
+                            : api.models.getModel(ref.provider, ref.modelId);
+                    const compat = model?.compat as
+                        { supportsMidConvoSystemMessages?: boolean } | undefined;
+
+                    if (compat?.supportsMidConvoSystemMessages !== true) {
+                        return undefined;
+                    }
+
+                    const messages = compactSystemReplays(request.messages);
+
+                    return messages === undefined ? undefined : { messages };
+                },
             }),
         ],
     });
