@@ -46,7 +46,7 @@ import {
 import { useDock } from "./dock.js";
 import { ComposerRow } from "./composer-more.js";
 import { defineItem } from "./slots.js";
-import { SubagentsBar } from "./subagents.js";
+import { TeamBar } from "./team-bar.js";
 import { TrustBar } from "./trust.js";
 import { StatusLine } from "./status-line.js";
 import { prefs } from "./theme.js";
@@ -136,8 +136,7 @@ const victorComposer = createVictorComposer({
 const queuedReports = (item) => item.reports ?? null;
 
 /** What Interrupt does to a message waiting in the queue: the others there stay queued. */
-const QUEUED_INTERRUPT_HINT =
-    "Stops the run right now (also its tool call), then sends this one. The other queued messages stay queued";
+const QUEUED_INTERRUPT_HINT = "Stop the run now and send this; other queued messages stay queued.";
 
 /**
  * Whether a queued message's Interrupt asks first: the first tap reads "Interrupt now?", a second within 4 s sends it.
@@ -1485,7 +1484,7 @@ export function Composer() {
         return html`<footer class="composer-wrap" data-part="composer">
             <div class="dock" data-part="dock" ref=${dock}>
                 <${TypingLine} where="pi" />
-                <${SubagentsBar} />
+                <${TeamBar} />
             </div>
             <${ParentSessionButton} />
             <div class="view-only workspace-unavailable" data-part="workspace-unavailable">
@@ -1512,13 +1511,13 @@ export function Composer() {
         return html`<footer class="composer-wrap" data-part="composer">
             <div class="dock" data-part="dock" ref=${dock}>
                 <${TypingLine} where="pi" />
-                <${SubagentsBar} />
+                <${TeamBar} />
             </div>
             <${ParentSessionButton} />
             <${VictorControls} state=${victor} toggle=${toggleVictor} />
             <div class="view-only">
                 <span>
-                    <strong>View only.</strong> You can read along, react, and chat with the people here.
+                    <strong>View only.</strong> You can read along and chat here.
                 </span>
                 <button class="button small" onClick=${() => openSheet({ type: "chat" })}>
                     <${Icon} name="chat" size=${15} /> Chat
@@ -1646,7 +1645,7 @@ export function Composer() {
                                         class=${`button small ${interrupting === item.id ? "danger" : ""}`}
                                         title=${
                                             interrupting === item.id
-                                                ? "Tap again to stop the run and send this now. The other queued messages stay queued"
+                                                ? "Tap again to stop the run and send now."
                                                 : QUEUED_INTERRUPT_HINT
                                         }
                                         onClick=${() => {
@@ -1673,7 +1672,7 @@ export function Composer() {
             <${PlanBar} blocked=${blocked} />
             <${GoalBar} />
             <${WatchBar} />
-            <${SubagentsBar} />
+            <${TeamBar} />
             <${TrustBar} />
         </div>
         <${ParentSessionButton} />
@@ -1696,7 +1695,7 @@ export function Composer() {
                           ref=${list}
                       >
                           <div class="file-note">
-                              Sent in this session${text.trim() ? ` with “${text.trim()}”` : ""} · Enter puts it in the box · Esc closes
+                              History${text.trim() ? ` · “${text.trim()}”` : ""} · Enter to use · Esc to close
                           </div>
                           ${recalled.map(
                               (each) => html`<button
@@ -1717,7 +1716,7 @@ export function Composer() {
                           ${
                               recalled.length === 0 &&
                               html`<div class="file-note">
-                                  Nothing you sent from this browser in this session matches.
+                                  No matching messages from this browser.
                               </div>`
                           }
                       </div>`
@@ -1726,7 +1725,7 @@ export function Composer() {
                     browsing !== null &&
                     !searching &&
                     html`<div class="command-hint history-hint" data-part="history-hint">
-                        <span class="muted">History · ↓ back to draft</span>
+                        <span class="muted">History · ↓</span>
                         ${" "}
                         <button
                             type="button"
@@ -1747,7 +1746,7 @@ export function Composer() {
                 ${
                     shell &&
                     html`<div class="command-hint">
-                        <span class="command-name">${shell.context ? "!" : "!!"}</span> <span class="muted">· runs in this session's folder · ${shell.context ? "Pi sees the output (!! to keep it from Pi)" : "only the people here see the output"}</span>
+                        <span class="command-name">${shell.context ? "!" : "!!"}</span> <span class="muted">· runs in folder · ${shell.context ? "Pi sees output (!! hides from Pi)" : "hidden from Pi"}</span>
                     </div>`
                 }
                 ${
@@ -1815,7 +1814,7 @@ export function Composer() {
                         ${
                             found.truncated &&
                             html`<div class="file-note">
-                                A large folder: only the files nearest its top are listed.
+                                Large folder — incomplete list, favoring files nearer the project root.
                             </div>`
                         }
                     </div>`
@@ -1860,7 +1859,7 @@ export function Composer() {
                         ${
                             template.args &&
                             html` <span class="command-args">${template.args}</span>`
-                        } <span class="muted">· ${template.skill ? "skill · Pi gets its instructions with your request" : "prompt template · Pi gets it filled in"}</span>
+                        } <span class="muted">· ${template.skill ? "skill" : "prompt template"}</span>
                     </div>`
                 }
                 <div

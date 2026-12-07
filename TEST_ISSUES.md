@@ -234,3 +234,9 @@ Observed on Intel macOS, Node 24.22.2, and Chromium during the Victor merge. Sel
 - Five selected `assistant-mode-ui.test.ts` failures also reproduced upstream: no canvas frames on follow-up, desktop mouse hold not opening PiP from the bubble, `Option+Space` where the fixture expects `Alt+Space`, and waits for the shortcut field to lose focus with Tab and the menu to show the chosen keys. The separate layout/inert case failed in the grouped merge run but passed unchanged on a focused merge rerun and in the selected upstream run. The reason for that grouped failure remains unverified.
 
 The broad browser run did not finish. The separate Victor composer, cache, and dictation run passed all 38 cases, including the new Assistant/Victor microphone handoff. Real-device audio and native Hush/Pippen operation on a supported server were not tested.
+
+## v0.33.1: Hush Accurate on Intel macOS
+
+Two new `hush.test.ts` cases, **the Accurate tier downloads beside Lite** and **a dictation open when the owner switches tiers goes on to its end**, report `unavailable` instead of `ready` and `failed`, respectively. Both reproduced in an unmodified export of the upstream release on Intel macOS with Node 24.23.0. The first case reports that the ONNX runtime has no `darwin/x64` build, extending the 0.32.0 setup mismatch to the Accurate tier. The five previously recorded Hush and three Pippen failures reproduced in the same upstream export.
+
+The full suite passed **2339**, failed **11**, and skipped **94** on Intel macOS. All Victor tests passed. The eleventh failure, the mobile Family Explorer test from 0.31.2, also reproduced on pristine 0.33.1 at the same drawer toggle. The separate Victor composer, cache, and Team bar browser run passed all 34 cases. Real-device audio and native Hush/Pippen on a supported server remain untested.

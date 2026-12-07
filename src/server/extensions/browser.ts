@@ -97,9 +97,15 @@ function presetHint(name: ViewportPreset): string {
     return `${name} (${width}×${height})`;
 }
 
-const GUIDE = `The browser tool is a real Chromium on this machine. The people in this conversation see its page live in the Browser panel and can use it too: show and test web work there (local dev servers, HTML files on this machine, any site).
-- Start a dev server in the background with bash first (\`nohup npm run dev > /tmp/dev.log 2>&1 &\`), then navigate to it.
+function guide(hasBackground: boolean, backgroundWaiting: boolean): string {
+    const devServer = hasBackground
+        ? `Start a dev server with the background tool${backgroundWaiting ? " (load it with tool_search if waiting)" : ""} (pass quietMinutes: 0 so a quiet server stays up), then navigate to it, and stop it when done.`
+        : "Start a dev server in the background before navigating to it, and stop it when done.";
+
+    return `The browser tool is a real Chromium on this machine. The people in this conversation see its page live in the Browser panel and can use it too: show and test web work there (local dev servers, HTML files on this machine, any site).
+- ${devServer}
 - snapshot gives refs like [e12] for click, type, select, and hover, valid until the next snapshot. screenshot shows the layout; viewport changes the size, for example ${presetHint("desktop")}. After a change, check console for errors.`;
+}
 
 function clip(text: string, max = MAX_TEXT): string {
     return text.length > max
@@ -137,7 +143,7 @@ export default function createBrowser(host: PocketHost, web?: ExtensionWeb) {
                 name: "triageScreenshots",
                 label: "Triage screenshots",
                 description:
-                    "A classifier reads each screenshot and adds a line saying what it shows (content, error, broken layout, loading; loading is shot again once). Needs image input. Sends each screenshot, the page address (no query) and title to the classifier's provider. Off by default.",
+                    "Classifies each screenshot (retries once if still loading). Needs image input; sends screenshot, page URL (no query), and title to the classifier provider.",
                 type: "boolean",
                 default: false,
             },
@@ -145,7 +151,7 @@ export default function createBrowser(host: PocketHost, web?: ExtensionWeb) {
                 name: "classifyModel",
                 label: "Screenshot classifier model",
                 description:
-                    "Optional own classifier, provider/modelId, with image input. Empty: the one chosen in Providers. With neither, screenshots get no line.",
+                    "provider/modelId with image input. Empty uses the Providers classifier.",
                 type: "text",
                 default: "",
             },
@@ -407,6 +413,12 @@ export default function createBrowser(host: PocketHost, web?: ExtensionWeb) {
                         `Screenshot of ${args.fullPage === true ? "the whole page" : "the viewport"}, ${shot.width}×${shot.height} CSS pixels${smaller}.`,
                     );
 
+                    if (shot.width > 0 && shot.height > shot.width * 2.2) {
+                        lines.push(
+                            `Warning: tall image (${(shot.height / shot.width).toFixed(1)}× aspect ratio); prefer viewport screenshots (fullPage: false) for phone screens.`,
+                        );
+                    }
+
                     if (triage !== undefined) {
                         lines.push(
                             `The classifier reads the screenshot as ${TRIAGE_WORDS[triage]}.`,
@@ -606,14 +618,26 @@ export default function createBrowser(host: PocketHost, web?: ExtensionWeb) {
         tools: [browser],
         sections: [
             // Offered, or for scripts alone (codemode's Only mode).
-            section("browser", ({ agent }) =>
-                agent.tools.some((tool) => tool.name === "browser") ||
-                agent.callable.some(
-                    (tool) => tool.name === "browser" && tool.callers?.includes("model") === false,
-                )
-                    ? GUIDE
-                    : undefined,
-            ),
+            section("browser", ({ agent }) => {
+                const offered =
+                    agent.tools.some((tool) => tool.name === "browser") ||
+                    agent.callable.some(
+                        (tool) =>
+                            tool.name === "browser" && tool.callers?.includes("model") === false,
+                    );
+
+                if (!offered) {
+                    return undefined;
+                }
+
+                const hasBackground =
+                    agent.tools.some((tool) => tool.name === "background") ||
+                    agent.deferred.some((tool) => tool.name === "background") ||
+                    agent.callable.some((tool) => tool.name === "background");
+                const backgroundWaiting = agent.deferred.some((tool) => tool.name === "background");
+
+                return guide(hasBackground, backgroundWaiting);
+            }),
         ],
     });
 }

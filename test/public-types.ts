@@ -13,6 +13,7 @@ import type {
     LinkedSession as RealLinkedSession,
     LinkedSessionsApi as RealLinkedSessions,
     SessionsApi as RealSessions,
+    CompactionApi as RealCompaction,
     PocketHost,
     AppEvents as RealAppEvents,
     SettingField as RealSettingField,
@@ -44,6 +45,7 @@ import type {
     LinkedSession,
     LinkedSessions,
     Sessions,
+    Compaction,
     Module,
     AppEvents,
     SettingField,
@@ -91,7 +93,8 @@ type Internal =
     | "waitsForLimit"
     | "alertOwner"
     | "classifyRunOutcome"
-    | "redactHidden";
+    | "redactHidden"
+    | "runtimeFacts";
 
 type PublicHost = Pick<PocketHost, keyof Host>;
 
@@ -177,6 +180,8 @@ export const links = (real: RealLinkedSessions): LinkedSessions => real;
 export const linksBack = (types: LinkedSessions): RealLinkedSessions => types;
 export const sessions = (real: RealSessions): Sessions => real;
 export const sessionsBack = (types: Sessions): RealSessions => types;
+export const compaction = (real: RealCompaction): Compaction => real;
+export const compactionBack = (types: Compaction): RealCompaction => types;
 
 /** A module written against the public types is one the loader takes. */
 export const module = (types: Module): ExtensionModule => types;
