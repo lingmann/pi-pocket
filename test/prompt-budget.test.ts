@@ -4,13 +4,14 @@ import { test } from "node:test";
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai/providers/faux";
 
 /**
- * About 5,500 tokens: tool schemas and this plain prose run at about 2.75 characters a token (Anthropic's count, Claude
+ * About 7,400 tokens: tool schemas and this plain prose run at about 2.75 characters a token (Anthropic's count, Claude
  * Opus 5.5), not 4. A guard against a prompt that grows by accident, not a squeeze: a rule that makes the work better
  * is worth its tokens, and the pull request that needs more raises it.
  */
 // Agent Teams is on for new profiles, and deferred-tool hints expanded in 0.31.3 (headroom for OS path lengths).
 // 0.32.0: Agent Teams' lead part (the session you talk to answers first and delegates), about 300 characters.
-const LIMIT = 16_100;
+// 0.34.0: Total Recall adds 4,422 characters; the fork allows 150 more for Victor's normal-chat reset and path headroom.
+const LIMIT = 20_350;
 /** Pi's own tools, and the owner's AGENTS.md and skills: not Pi Pocket's to count. */
 const NOT_OURS = new Set(["read", "bash", "edit", "write", "project_context", "skills"]);
 
