@@ -87,6 +87,10 @@ Later activations reuse cached assets but still take time to initialize. Updates
 
 Merge upstream through [the fork workflow](fork-workflow.md), then deploy the reviewed fork manually. `PI_POCKET_UPDATES_REPO` can change the discovery source, but cannot enable installation. The upstream update and rollback code remains in place to keep future merges small; Victor does not initiate those updates.
 
+[Upstream 0.34.0](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.34.0) adds Total Recall, linked compaction citations, and safer message delivery around Stop and Interrupt. Total Recall is on by default. Earlier text can go to the current model even if a different provider wrote it. To prevent that transfer, turn off **Allow cross-provider recall** or **Total Recall** in Menu → Extensions → Total Recall.
+
+**Before deploying 0.34 from 0.33 or older:** stop the complete launcher and back up the full Pocket data folder. Pi 1.10 upgrades stored conversations (`pi.live` 3 → 4) when it first writes them. To roll back, restore the pre-upgrade backup with the server stopped. Install the locked dependencies with `npm ci` and prepare Victor's assets before starting the updated checkout.
+
 [Upstream 0.33.0](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.33.0) upgrades to Pi and Chord 1.8.0, makes Agent Teams reports more reliable, and adds a shared team and subagent bar, cross-device read status, and optional Hush Accurate dictation. [0.33.1](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.33.1) preserves the end of long tool results in compaction, lets leads retrieve the full text of clipped worker reports, and reduces prompt replay on supported providers. Hush Accurate runs on the server and does not change Victor’s on-device speech.
 
 **Before deploying 0.33 from 0.32 or older:** stop the complete launcher and back up the full Pocket data folder before the first start. Pi Durable 1.8.0 migrates `pocket.sqlite` to schema 3, which 0.32 cannot read. To roll back, restore the pre-upgrade backup with the server stopped. Install the locked dependencies with `npm ci`, prepare Victor’s assets, and start the fork from the checkout.
