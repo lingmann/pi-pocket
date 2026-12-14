@@ -779,6 +779,26 @@ test("folded commands and send-mentioned-files drafts stay protected", real, asy
     await run(`victor.disable()`);
 });
 
+// The typed send test covers broken paste labels, but not Victor's handoff, which could clear the only saved copy.
+test("Victor leaves a damaged folded paste in the composer", real, async () => {
+    await fresh();
+    const pasted = "Words from a folded paste.\n".repeat(25);
+
+    await paste(pasted);
+    const label: string = await value(`document.querySelector('.composer textarea').value`);
+    const damaged = label.slice(0, -1);
+
+    await type(damaged);
+    await run(`document.querySelector('.victor-chip').click()`);
+    assert.equal(await value("victor.state.phase"), "off");
+    assert.equal(await value("audioCreated"), 0);
+    assert.equal(await value(`pocket.drafts.get(${JSON.stringify(first)})`), damaged);
+    await type(label);
+    await activate("");
+    assert.equal(await value("victor.state.text"), pasted);
+    await run(`victor.disable()`);
+});
+
 test("Victor hides file suggestions and rejects a stale suggestion click", real, async () => {
     await fresh();
     await type("Read @victor-draft");
