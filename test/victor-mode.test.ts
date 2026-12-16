@@ -21,6 +21,7 @@ const STUBS: Record<string, string> = {
         export const drafts = { get: () => "" };
         export const notify = (...args) => harness().notices.push(args);
         export const uid = () => "request-" + ++harness().requestId;
+        export const worktreeReleasedOf = () => null;
     `,
     "./service-worker.js": `export const waitForWorkerControl = () => globalThis.victorModeHarness.waitForCache();`,
     "./ui.js": `export const replyText = (entry) => entry.text;`,
