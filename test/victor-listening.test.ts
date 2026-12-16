@@ -19,6 +19,7 @@ const STUBS: Record<string, string> = {
         export const api = async (path, body) => env().submissions.push({ path, body });
         export const uid = () => "victor-request";
         export const notify = () => {};
+        export const worktreeReleasedOf = () => null;
     `,
     "./voice.js": `export const setDictationBlocked = () => {};`,
     "./service-worker.js": `export const waitForWorkerControl = () => null;`,

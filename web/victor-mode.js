@@ -2,7 +2,7 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { waitForWorkerControl } from "./service-worker.js";
-import { api, notify, store, uid } from "./store.js";
+import { api, notify, store, uid, worktreeReleasedOf } from "./store.js";
 import { replyText } from "./ui.js";
 import { setDictationBlocked } from "./voice.js";
 
@@ -128,6 +128,10 @@ function unavailable(id, idle = true) {
 
     if (view.conversation.kind !== "session" || view.conversation.pip) {
         return "Victor mode is available in the main session only.";
+    }
+
+    if (worktreeReleasedOf(id) !== null) {
+        return "This worker’s worktree was released. Start a new session or worker to continue.";
     }
 
     if (!me || me.role === "viewer" || (view.turns?.on && view.turns.driver !== me.id)) {

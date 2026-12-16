@@ -579,6 +579,34 @@ test(
     },
 );
 
+// Release removes the composer without navigating. The other handoff checks do not cover stopping
+// the microphone and recovering the speech draft through the released worker's read-only panel.
+test("worktree release stops Victor and makes its unsent draft recoverable", real, async () => {
+    await fresh();
+    await type("Typed");
+    await run(`
+        window.trackStopped = false;
+        navigator.mediaDevices.getUserMedia = async () => ({
+            getTracks: () => [{ stop() { window.trackStopped = true; }, addEventListener() {} }],
+        });
+    `);
+    await activate("captured words");
+    await run(`
+        const { view } = pocket.store.state;
+        pocket.store.set({ view: { ...view, conversation: { ...view.conversation,
+            worktreeReleased: { branch: 'worker', at: Date.now(), state: 'released' },
+        } } });
+    `);
+    await see(`document.querySelector('[data-part="worktree-released"]') !== null`);
+    await phase("off");
+    assert.equal(await value("trackStopped"), true);
+    await see(`document.querySelector('[data-part="released-draft"] button') !== null`);
+    await run(`document.querySelector('[data-part="released-draft"] button').click()`);
+    await see(
+        `document.querySelector('.released-draft-text')?.textContent === 'Typed captured words'`,
+    );
+});
+
 test(
     "typed and spoken drafts survive repeated toggles and edits without duplication",
     real,
