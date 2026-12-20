@@ -11,6 +11,7 @@ const STUBS: Record<string, string> = {
         const harness = () => globalThis.victorModeHarness;
         export const store = {
             get state() { return harness().state; },
+            note(patch) { Object.assign(this.state, patch); },
             subscribe(listener) {
                 const listeners = harness().listeners;
                 listeners.add(listener);

@@ -841,6 +841,53 @@ test("Victor hides file suggestions and rejects a stale suggestion click", real,
     await see(`document.querySelector('.composer textarea').value === 'Read @victor-draft spoken'`);
 });
 
+// Reconnect to a new release during a Victor send. Existing reload tests protect typed and PiP drafts, not a rejected voice draft that still needs its original tab.
+test("a release reload waits for a Victor send and its restored draft", real, async () => {
+    await fresh();
+    await activate("");
+    await beginVoiceSubmit();
+    const originalHello = app.hello;
+
+    app.hello = async (user) => {
+        const hello = await originalHello.call(app, user);
+
+        hello.server.pocketVersion = "99.0.0";
+
+        return hello;
+    };
+
+    try {
+        await run(`
+            window.beforeRelease = pocket.helloRevision();
+            pocket.store.reconnectNow();
+        `);
+        await see(
+            `pocket.helloRevision() > beforeRelease && pocket.store.state.connection === 'open'`,
+        );
+        await phase("off");
+        await run(`
+            for (const notice of pocket.store.state.notices) { pocket.dismiss(notice.id); }
+            document.activeElement.blur();
+        `);
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        assert.equal(
+            await value("typeof window.finishVictorSubmit"),
+            "function",
+            "tab did not reload during the POST",
+        );
+        await endVoiceSubmit(403);
+        await see(`document.querySelector('.composer textarea').value === 'spoken'`);
+        await run(`
+            for (const notice of pocket.store.state.notices) { pocket.dismiss(notice.id); }
+        `);
+        await type("");
+        await run(`document.activeElement.blur()`);
+        await see(`typeof window.finishVictorSubmit === 'undefined'`);
+    } finally {
+        app.hello = originalHello;
+    }
+});
+
 for (const status of [200, 403, 500]) {
     test(
         `late Victor HTTP ${status} does not erase a remounted composer's newer draft`,
