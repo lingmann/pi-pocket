@@ -9,6 +9,7 @@ const STUBS: Record<string, string> = {
         const env = () => globalThis.victorListening;
         export const store = {
             get state() { return env().state; },
+            note(patch) { Object.assign(this.state, patch); },
             subscribe(fn) {
                 const listeners = env().listeners;
                 listeners.add(fn);

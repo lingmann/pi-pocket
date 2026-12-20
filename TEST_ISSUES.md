@@ -257,3 +257,10 @@ Four `mobile-ui.test.ts` failures occurred on Intel macOS with Node 24.24.0 and 
 - **The Files dock releases its space and reverses in place** reports `floats: false` and `reversed: false` in the fork, and `released: false` in the upstream export. **Files keeps the reading line in a paragraph taller than the screen** finds the line more than 25 px from its starting position during the dock transition. The causes of these geometry failures remain unverified.
 
 `worktree-ui.test.ts`'s **owner Worktrees switches, non-owner isolation, placement preview, no silent fallback, and released-worker notice** kept the first repository instead of selecting `wt-ui-repo-b`, both in the fork and in the upstream export. The fixture sends Control+1; the folder picker expects Command+1 on macOS. With only that fixture keystroke changed in a disposable loader, the full case passed in the fork.
+
+## v0.36.6: Assistant pointer geometry and Multilingual Hush on Intel macOS
+
+Both failures reproduced in the merged fork and in an unmodified export of upstream 0.36.6 on Intel macOS, Node 24.24.0, and Chromium:
+
+- `assistant-mode-ui.test.ts`'s **trusted CDP pointer capture: release outside sends, drag past 72 px cancels, quick press-release latches** acquires pointer capture but fails `releasePointOutsideMic`: Chromium still hit-tests the chosen release point inside the mic. The cause of the geometry mismatch remains unverified; the case stops before exercising release outside or drag cancellation. The separate real-click and keyboard toggle case passed in the fork.
+- `hush.test.ts`'s **the Multilingual tier downloads int8 Parakeet v3, builds its cache on first start, and skips English-only term bias** reports `unavailable` instead of `ready`, with no `darwin/x64` ONNX runtime. This extends the platform limitation recorded for the Lite and Accurate tiers. The seven previously recorded Hush failures repeated in both copies, and the three recorded Pippen failures repeated in the fork.

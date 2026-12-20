@@ -96,6 +96,7 @@ function update(patch) {
         hasReply: lastReply !== null,
         deliveryPending: delivery !== null,
     };
+    store.note({ victorBusy: victorMode.active || victorMode.state.deliveryPending });
 
     for (const listener of listeners) {
         listener(victorMode.state);
