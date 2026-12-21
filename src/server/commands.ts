@@ -554,7 +554,7 @@ export class Commands {
         return afterStops(async () => {
             notedAdmitted = false;
             const noted =
-                !known && app.pip.ownerOf(conversation.id) === undefined
+                !known && !app.freehand && app.pip.ownerOf(conversation.id) === undefined
                     ? await app.turnNotes.submit(
                           conversation,
                           draft,
@@ -567,6 +567,7 @@ export class Commands {
                           submitContext,
                           check,
                           gated,
+                          () => !app.freehand,
                       )
                     : undefined;
 

@@ -158,6 +158,18 @@ test("default show/render do not write; set/show/reset use cards and private toa
     assert.deepEqual(await stored(app), { voiceInstruction: VOICE });
 });
 
+test("Freehand keeps the configured style specific to Victor submissions", async (t) => {
+    // Freehand rebuilds the provider prompt; the separate mode and configuration tests don't check that the voice override survives it.
+    const { app, id, seen } = await fixture(t);
+    const custom = "Speak plainly and use one short sentence.";
+
+    await app.setExtensionEnabled(owner(app), "freehand.ts", true);
+    assert.equal((await run(app, id, `set ${custom}`)).status, "done");
+    await speak(app, id, "victor");
+    await speak(app, id);
+    assert.deepEqual(seen, [custom, undefined]);
+});
+
 test("literal parsing, code-unit limits, and framework argument limit reject without changing settings", async (t) => {
     const { app, id, seen } = await fixture(t);
     const full = "😀".repeat(1950);
@@ -429,6 +441,7 @@ function moduleFixture() {
 
     const input = {
         conversationId: 1 as ConversationId,
+        agent: { extensions: [] },
         read: { snapshot },
     } as unknown as PromptInput;
 
