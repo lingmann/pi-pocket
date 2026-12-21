@@ -264,3 +264,9 @@ Both failures reproduced in the merged fork and in an unmodified export of upstr
 
 - `assistant-mode-ui.test.ts`'s **trusted CDP pointer capture: release outside sends, drag past 72 px cancels, quick press-release latches** acquires pointer capture but fails `releasePointOutsideMic`: Chromium still hit-tests the chosen release point inside the mic. The cause of the geometry mismatch remains unverified; the case stops before exercising release outside or drag cancellation. The separate real-click and keyboard toggle case passed in the fork.
 - `hush.test.ts`'s **the Multilingual tier downloads int8 Parakeet v3, builds its cache on first start, and skips English-only term bias** reports `unavailable` instead of `ready`, with no `darwin/x64` ONNX runtime. This extends the platform limitation recorded for the Lite and Accurate tiers. The seven previously recorded Hush failures repeated in both copies, and the three recorded Pippen failures repeated in the fork.
+
+## v0.36.10: late theme stylesheet event count
+
+On Intel macOS with Node 24.24.0 and Chromium, `mobile-ui.test.ts`'s **a late theme stylesheet load updates meta and cache after the load timeout** saw three `pocket:theme` events instead of two after releasing the delayed stylesheet. The assertion stopped the case before it could verify the loaded color. The other 14 selected browser cases passed.
+
+The case passed alone in both the merged fork and an unmodified export of v0.36.10. All 11 selected theme cases also passed together in the upstream export. The case and `web/theme.js` match upstream. These runs do not establish the cause or whether the failure is fork-specific.

@@ -137,6 +137,11 @@ export async function setExtensionEnabled(
         await internal.refreshClients();
     }
 
+    // Freehand changes the Strict lead indicator but has no browser module to refresh the list.
+    if (file === "freehand.ts") {
+        app.scheduleSessions();
+    }
+
     if (file === GUARD_FILE && enabled) {
         void app.guard.warm().catch(() => {});
     }
@@ -425,6 +430,10 @@ export function setExtensionSettings(app: PocketApp, user: User, module: string,
     // Hidden at once in every session: the new value, and the old one too.
     app.secrets.sync();
     app.webs.settingsChanged(module);
+
+    if (module === "agent-teams") {
+        app.scheduleSessions();
+    }
 
     return shownSettings(fields, next, false);
 }

@@ -117,6 +117,9 @@ export default function createVictorReplyStyle(host: PocketHost, web: ExtensionW
                     return undefined;
                 }
 
+                const normal = input.agent.extensions.some(({ name }) => name === "pocket-freehand")
+                    ? undefined
+                    : TEXT;
                 let mode;
 
                 try {
@@ -133,7 +136,7 @@ export default function createVictorReplyStyle(host: PocketHost, web: ExtensionW
                         input.conversationId,
                     );
 
-                    return TEXT;
+                    return normal;
                 }
 
                 if (mode === undefined) {
@@ -141,7 +144,7 @@ export default function createVictorReplyStyle(host: PocketHost, web: ExtensionW
                 }
 
                 if (mode !== "victor") {
-                    return TEXT;
+                    return normal;
                 }
 
                 try {

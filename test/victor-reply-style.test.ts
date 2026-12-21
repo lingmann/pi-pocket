@@ -44,6 +44,7 @@ import {
 
 const input = {
     conversationId: 1 as ConversationId,
+    agent: { extensions: [] },
     read: { snapshot: async () => undefined },
 } as unknown as PromptInput;
 const oldWeb = {} as ExtensionWeb;
