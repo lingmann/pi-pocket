@@ -9,6 +9,7 @@ import { RailPage } from "./places-rail.js";
 import { ShareSheet } from "./share.js";
 import { AppearanceSheet } from "./sheets/appearance.js";
 import { AllArtifactsSheet } from "./sheets/all-artifacts.js";
+import { WidgetSheet } from "./sheets/widgets.js";
 import { BackgroundSheet } from "./sheets/background.js";
 import { BranchPicker } from "./sheets/branch.js";
 import { ExtensionsContent, ExtensionsSheet } from "./sheets/extensions.js";
@@ -22,12 +23,14 @@ import {
     GalleryUpdateSheet,
 } from "./sheets/gallery.js";
 import { CwdSheet } from "./sheets/folder.js";
+import { WorkspaceSheet, WorkspaceStart, WorkspaceSwitcher } from "./sheets/workspaces.js";
 import { MemorySheet } from "./sheets/memory.js";
 import { MenuSheet, PlacesSheet } from "./sheets/menu.js";
 import { MessageSheet } from "./sheets/message.js";
 import { ModelPicker } from "./sheets/model.js";
 import { ModelsSheet } from "./sheets/models.js";
 import { InviteSheet, MyPhoto, PeopleSheet } from "./sheets/people.js";
+import { PlanSheet } from "./sheets/plan.js";
 import { AuthDialog, ProvidersSheet } from "./sheets/providers.js";
 import { UsageSheet } from "./sheets/usage.js";
 import { HooksSheet } from "./sheets/hooks.js";
@@ -455,10 +458,41 @@ function sheetBody(sheet) {
             body = view.conversation ? html`<${BranchPicker} />` : null;
             break;
         case "cwd":
-            body = html`<${CwdSheet} mode=${sheet.mode} fromList=${sheet.fromList === true} />`;
+            body = html`<${CwdSheet}
+                mode=${sheet.mode}
+                fromList=${sheet.fromList === true}
+                workspace=${sheet.workspace}
+                start=${sheet.start}
+            />`;
+            break;
+        case "workspaces":
+            body = html`<${WorkspaceSwitcher} />`;
+            break;
+        case "workspace-start":
+            body = html`<${WorkspaceStart}
+                id=${sheet.id}
+                from=${sheet.from}
+                fromList=${sheet.fromList === true}
+            />`;
+            break;
+        case "workspace":
+            body = html`<${WorkspaceSheet}
+                key=${JSON.stringify([sheet.id, sheet.draft])}
+                id=${sheet.id}
+                draft=${sheet.draft}
+            />`;
+            break;
+        case "plan-draft":
+            body = html`<${PlanSheet} key=${`${sheet.id}:${sheet.draft.rev}`} sheet=${sheet} />`;
             break;
         case "artifacts":
             body = html`<${ArtifactsSheet} />`;
+            break;
+        case "widgets":
+        case "widget-edit":
+        case "widget-share":
+        case "widget-delete":
+            body = html`<${WidgetSheet} key=${sheet.type} sheet=${sheet} />`;
             break;
         case "all-artifacts":
             body = html`<${AllArtifactsSheet} />`;

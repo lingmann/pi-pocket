@@ -2,6 +2,10 @@
 
 These pages are for agents and people who change how Pi works in Pi Pocket, extend Pi Pocket, or change its code. Pi's system prompt gives their full paths. The links here are relative to this folder.
 
+## Victor fork
+
+The guides below describe upstream Pi Pocket. For this fork, see [Victor setup and the source map](victor.md), [Victor state machines](victor-state-machines.md), and the [shared-fork workflow](fork-workflow.md).
+
 ## Where things are
 
 - **The code** is in the folder above this one (`web/`, `src/`, `docs/`, `test/`). It runs directly from these files: there is no build.
@@ -43,15 +47,13 @@ A drop-in extension stays when Pi Pocket updates, and the owner can turn it off 
 - [running.md](running.md): launcher options, updates and backups, Android, remote access, and reverse proxy examples.
 - [docker.md](docker.md): running Pi Pocket in a container, with extensions, themes, Pi's folder, and the workspace mounted from the host.
 - [systemd.md](systemd.md): running Pi Pocket as a systemd service, with a template unit whose instance name is the access mode.
-- [desktop-app.md](desktop-app.md): the desktop apps of the Windows installer and the macOS package: the window, the tray or menu bar icon, `--desktop`, `launcher-running.json`, and the one-time sign-in link.
+- [desktop-app.md](desktop-app.md): the native Pi Pocket Desktop alpha and the Windows and macOS launchers for the web app: the window, the tray or menu bar icon, `--desktop`, `launcher-running.json`, and the one-time sign-in link.
 - [windows.md](windows.md): the Windows installer: SmartScreen, where it installs, updates, uninstall, and how it is built and tested.
 - [macos.md](macos.md): the macOS package: Gatekeeper, where it installs, updates, uninstall, and how it is built and tested.
 - [map.md](map.md): where each part of the code is, and how to add the usual things.
 - [architecture.md](architecture.md): how the parts depend on each other, and the orders that they need.
 - [features.md](features.md): what each feature does, as people use it.
-- [victor.md](victor.md): on-device Victor setup, use, updates, and troubleshooting.
-- [victor-state-machines.md](victor-state-machines.md): Victor states, invariants, transitions, and confirmed issue evidence.
-- [fork-workflow.md](fork-workflow.md): shared-main PR rules, upstream-update recipes, and immutable release tags.
+- [widgets.md](widgets.md): how to create, reopen and share a saved widget, and how to use its JavaScript bridge.
 - [releases.md](releases.md): the weekly release on Fridays, the betas between releases, and how to run a beta.
 - [release-notes.md](release-notes.md): how to write the notes of a release.
 - [../SECURITY.md](../SECURITY.md): what Pi Pocket protects, and what it does not.

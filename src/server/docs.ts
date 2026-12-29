@@ -46,10 +46,25 @@ export type WorktreeReleaseHandoff = {
     token: string;
     policyGen: number;
     at: number;
-    /** Binds release authorization to reviewed work; newer entries invalidate the handoff. */
-    lastEntryId: number;
+    /** The last entry the lead accepted, up to which it can read the released worker's history. */
+    lastEntryId?: number;
     /** Provenance distinguishing explicit lead acceptance from manual/legacy archive. */
     trigger?: WorktreeReleaseTrigger;
+    /**
+     * 2: made or taken over by a version that deletes all but the session. Absent: of an earlier one, so its time starts
+     * again at the next start, and the owner hears of it first.
+     */
+    rule?: 2;
+    /** Of an earlier version, and something held it: no notice named it yet. Its time starts once one does. */
+    unsaid?: true;
+    /** Why the worktree is still there after its time, in words for a person. */
+    kept?: string;
+    /** Refs of uncommitted work that a try saved before it failed. */
+    saved?: string[];
+    /** Env files that nobody committed were left out of it. */
+    envLeft?: true;
+    /** Of 0.37.0 betas: a folder of copied env files, from the data folder. They are deleted now. */
+    savedEnv?: string;
 };
 
 export type WorktreeReleaseRecord = {
@@ -65,8 +80,32 @@ export type WorktreeReleaseRecord = {
     /** Persistent folder identity proof captured before isolation (`state === "verified"`), used for safe recovery. */
     proof?: ManagedFolderProof;
     handoffToken?: string;
-    /** Expected HEAD commit OID captured before isolation; any HEAD change aborts and restores. */
-    expectedHead?: string;
+    /**
+     * The removal may have begun, so files may be gone: the folder never goes back to its place. The removal goes on,
+     * with each check and a new save.
+     */
+    removing?: true;
+    /** Why a removal that began is not finished, or why no look at the branch is possible, in words for a person. */
+    kept?: string;
+    /**
+     * Refs of the uncommitted work that was saved before the removal. Once `branchWork` is `kept`: the branch and refs that
+     * have all of its work, when not only the branch has it.
+     */
+    saved?: string[];
+    /** Env files that nobody committed were left out of it. */
+    envLeft?: true;
+    /** Of 0.37.0 betas: a folder of copied env files, from the data folder. They are deleted now. */
+    savedEnv?: string;
+    /** The repository that has the branch, as in `Worktree`. Without both, the branch stays: another may have its name. */
+    gitDir?: string;
+    repoId?: string;
+    /** Released by a version before 0.37.0, which kept each branch: its time starts here, and the owner hears of it first. */
+    branchFrom?: number;
+    /**
+     * After the removal: whether the branch is gone, or stays as it is not certain that it can go. Absent: not decided yet,
+     * or by a version that kept each branch.
+     */
+    branchWork?: "gone" | "kept";
 };
 
 export type SessionMeta = {
@@ -94,18 +133,12 @@ export type SessionMeta = {
     /** The git worktree the session works in, when it has one of its own. */
     worktree?: Worktree;
     /**
-     * Forward-only stamp set only when a new owner-controlled linked worker gets its own isolated worktree while
-     * `worktreeCleanupOnComplete` is enabled. Never retrofitted and never set on ordinary or parent sessions.
-     */
-    worktreeAutoRelease?: true;
-    /** Persistently disqualifies this session from automatic completion release once it ever acts as a parent/lead. */
-    worktreeAutoReleaseDisqualified?: true;
-    /**
-     * Explicit single-use authorization written only when an eligible linked worker is accepted by its lead or
-     * manually archived while `worktreeCleanupOnComplete` is enabled. Cleared on unarchive (for archive handoffs),
-     * new work, skip, or completion.
+     * The release of a linked worker's worktree, written when its lead accepts or archives it, or the owner archives
+     * it, while `worktreeCleanupOnComplete` is enabled. Cleared on unarchive (for an archive), new work, or removal.
      */
     worktreeReleaseHandoff?: WorktreeReleaseHandoff;
+    /** Why a worktree that a lead accepted or archived before 0.37.0 was not released with the update, for a person. */
+    worktreeKept?: string;
     /**
      * Durable two-phase completion release record written before isolation/removal so crashes cannot silently
      * fall back to `worktree.source` and later execution fails closed until safe explicit continuation.
@@ -232,6 +265,44 @@ export const FolderFavoritesDoc = defineDoc<{ users: Record<string, string[]> }>
     initial: () => ({ users: {} }),
 });
 
+/** What one person named: each workspace's folders, and the order of the list, with folders that have no name in it too. */
+export type PersonWorkspaces = {
+    items: { id: string; name: string; folders: string[] }[];
+    order: string[];
+};
+
+/**
+ * Workspaces (`workspace-names.ts`), private to each person and shared by their devices. New in 0.37.0; an older Pi
+ * Pocket leaves the document as it is.
+ */
+export const WorkspaceNamesDoc = defineDoc<{ users: Record<string, PersonWorkspaces> }>({
+    kind: "pocket.workspace-names",
+    version: 1,
+    ...rebased,
+    scope: "session",
+    initial: () => ({ users: {} }),
+});
+
+/** One device's open widgets and their places. `layout` is what both apps read (docs/plans/widgets-anywhere.md). */
+export type DeviceWidgets = {
+    name: string;
+    app: "web" | "desktop";
+    form: "wide" | "phone";
+    updatedAt: number;
+    layout: JsonValue;
+};
+
+/** Each person's widget layouts, by device (`widget-layouts.ts`). New after 0.37.0; an older Pi Pocket leaves it as it is. */
+export const WidgetLayoutsDoc = defineDoc<{
+    users: Record<string, Record<string, DeviceWidgets>>;
+}>({
+    kind: "pocket.widget-layouts",
+    version: 1,
+    ...rebased,
+    scope: "session",
+    initial: () => ({ users: {} }),
+});
+
 /**
  * The addresses this session knows its linked sessions by, so no session id goes into its transcript. A fork starts with
  * none, so it leaves the team: the addresses in the history it inherited do not resolve there.
@@ -290,9 +361,10 @@ export const LinkedSessionCallsDoc = defineDoc<{
                       withdrawn?: number;
                       jobs?: { id: string; command: string }[];
                   }
-                | { archived: boolean; repeating: number }
+                | { archived: boolean; repeating: number; delayHours?: number }
                 | { accepted: boolean; scheduled: boolean; delayHours?: number }
                 | { take: boolean }
+                | { approvalRequested: true }
                 | { sent: { busy: boolean; queued: number } }
                 | { compaction: { status: "started" | "running"; taskId: number } };
         }
@@ -461,6 +533,149 @@ export const ArtifactSweepDoc = defineDoc<{ seq: number; hashes: Record<string, 
 /** The artifact shares of the whole app, by their token. */
 export const ArtifactSharesDoc = defineDoc<{ items: Record<string, ArtifactShare> }>({
     kind: "pocket.artifact-shares",
+    version: 1,
+    ...rebasedOnDelete,
+    scope: "session",
+    initial: () => ({ items: {} }),
+});
+
+export type ThingRole = "none" | "viewer" | "participant" | "editor" | "admin";
+
+export type ThingScope = "private" | "shared" | "session";
+
+export type ThingErrorKind = "console" | "uncaught" | "blocked";
+
+export type ThingError = {
+    kind: ThingErrorKind;
+    text: string;
+    at: number;
+    by: string;
+    name: string;
+    writes: boolean;
+};
+
+export type ThingVersionMeta = {
+    version: number;
+    size: number;
+    sha256: string;
+    createdAt: number;
+    by: string;
+    taskId?: number;
+    callId?: string;
+};
+
+/** One saved HTML widget Thing (`things.ts`): global, reusable, versioned, with its own access and shared state. */
+export type ThingRecord = {
+    id: string;
+    kind: "html-widget";
+    name: string;
+    description?: string;
+    ownerId: string;
+    scope: ThingScope;
+    conversationId?: number;
+    grants: Record<string, Exclude<ThingRole, "none">>;
+    versions: ThingVersionMeta[];
+    newestVersion: number;
+    errors?: { version: number; items: ThingError[] };
+    /** The agent tool call that created it: a replayed call finds it instead of making another. */
+    taskId?: number;
+    callId?: string;
+    createdAt: number;
+    updatedAt: number;
+    revision: number;
+};
+
+/** Retired with the tool task. Nested widget calls share a task but not a call id. */
+export const WidgetCallsDoc = defineDoc<{
+    calls: Record<string, { by: string; result: JsonValue }>;
+}>({
+    kind: "pocket.widget-calls",
+    version: 1,
+    scope: "task",
+    initial: () => ({ calls: {} }),
+    ...rebased,
+});
+
+/** Every Saved Widget Thing, by id. Global to the server, apart from any conversation. */
+export const ThingsDoc = defineDoc<{ items: Record<string, ThingRecord> }>({
+    kind: "pocket.things",
+    version: 1,
+    ...rebasedOnDelete,
+    scope: "session",
+    initial: () => ({ items: {} }),
+});
+
+/** One Thing version's immutable HTML, keyed `<thingId>@<version>`. */
+export const ThingBodyDoc = defineDocFamily<{ html: string }, { html: string }>({
+    kind: "pocket.thing-body",
+    version: 1,
+    ...rebased,
+    family: true,
+    scope: "session",
+    initial: (seed) => ({ html: seed.html }),
+});
+
+/** One Thing's shared state (`things.ts`): a JSON object and its monotonic revision, independent of HTML versions. */
+export const ThingStateDoc = defineDocFamily<
+    { value: JsonValue; revision: number; updatedAt: number },
+    { value: JsonValue; revision: number; updatedAt: number }
+>({
+    kind: "pocket.thing-state",
+    version: 1,
+    checkpointWhen: () => true,
+    family: true,
+    scope: "session",
+    initial: (seed) => ({ value: seed.value, revision: seed.revision, updatedAt: seed.updatedAt }),
+});
+
+/** A Thing version shared to anyone with its address (read-only, no sign-in). */
+export type ThingShare = {
+    thingId: string;
+    version?: number;
+    by: string;
+    createdAt: number;
+    expiresAt?: number;
+};
+
+/** Public read-only shares of Saved Widget Things, by token. */
+export const ThingSharesDoc = defineDoc<{ items: Record<string, ThingShare> }>({
+    kind: "pocket.thing-shares",
+    version: 1,
+    ...rebasedOnDelete,
+    scope: "session",
+    initial: () => ({ items: {} }),
+});
+
+/** One-use signed frame tickets, by SHA-256 hash of their token. Durable, so a restart cannot replay one. */
+export type ThingFrameTicket = {
+    thingId: string;
+    version: number;
+    userId: string;
+    createdAt: number;
+    expiresAt: number;
+};
+
+export const ThingFrameTicketsDoc = defineDoc<{ items: Record<string, ThingFrameTicket> }>({
+    kind: "pocket.thing-frame-tickets",
+    version: 1,
+    ...rebasedOnDelete,
+    scope: "session",
+    initial: () => ({ items: {} }),
+});
+
+/** What one person allows one version of a widget to read live (`widget-live.ts`), and nothing else. */
+export type ThingLiveGrant = {
+    thingId: string;
+    userId: string;
+    version: number;
+    sha256: string;
+    topics: string[];
+    grantedAt: number;
+};
+
+/** What people allow widgets to read live: one for each widget and person, by `<thingId>:<userId>`. */
+export const ThingLiveGrantsDoc = defineDoc<{ items: Record<string, ThingLiveGrant> }>({
+    kind: "pocket.thing-live-grants",
     version: 1,
     ...rebasedOnDelete,
     scope: "session",
@@ -675,7 +890,14 @@ export const TurnsDoc = defineDoc<Turns>({
 });
 
 /** `ask`: an extension's question (`host.ask`), answered or declined rather than allowed or denied. Since 0.22.0. */
-export type Decision = { allow: boolean; by: string; userId: string; at: number; ask?: true };
+export type Decision = {
+    allow: boolean;
+    by: string;
+    userId: string;
+    at: number;
+    ask?: true;
+    ownerOnly?: true;
+};
 
 /** Who allowed or denied each tool call Lancet Guard asked about, by tool call id. */
 export const DecisionsDoc = defineDoc<{ calls: Record<string, Decision> }>({
@@ -703,6 +925,18 @@ export const PlanDoc = defineDoc<{ on: boolean; by?: string; at?: number }>({
     history: "latest",
     fork: "current",
     initial: () => ({ on: false }),
+});
+
+/** A draft belongs to one session, independently of its Plan mode and of any fork or subagent. */
+export const PlanDraftDoc = defineDoc<{ text: string; rev: number; by?: string; at?: number }>({
+    kind: "pocket.plan-draft",
+    version: 1,
+    scope: "conversation",
+    history: "latest",
+    fork: "initial",
+    initial: () => ({ text: "", rev: 0 }),
+    // A replacement already contains the full draft. Do not retain earlier large copies as deltas.
+    checkpointWhen: () => true,
 });
 
 export type Schedule = {
@@ -796,6 +1030,8 @@ export type BackgroundTask = {
     left?: number[];
     /** The machine's boot it started in: a task of another boot has no process left. */
     boot?: string;
+    /** It never ends by itself: a linked worker is finished without it, and it is closed then. */
+    server?: true;
     endedAt?: number;
     /** When Pi was told that it ended, if it was: a task told once is not told again. */
     toldAt?: number;

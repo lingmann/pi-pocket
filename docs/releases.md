@@ -4,7 +4,36 @@ This page describes upstream releases. Victor uses the [shared-fork workflow](fo
 
 Pi Pocket ships a stable release every Friday. Between two Fridays, the next release comes out as betas that people can choose to run.
 
-**Latest patch: [0.36.10](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.36.10).** With **Strict delegation** on, leads can now delegate tasks to **Antigravity** and manage its runs when the owner enables it and asks for it. Leads still cannot run commands or edit files directly.
+**Latest release: [0.37.4](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.37.4) · Crisp corners for widgets.** Minimized widgets and the widget sheet on phones now have the same crisp corners as the rest of the app. The Pocket theme's description and the docs agree ([#677](https://github.com/TannerMidd/pi-pocket/pull/677)).
+
+**If you skipped 0.37.0, read the warning below and [back up your data](running.md#updates-and-backups) before you update.**
+
+**[0.37.3](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.37.3) · Prompt cache and iPhone keyboard fixes.** While a long tool call runs, Pi Pocket now really keeps the prompt cache warm. These small requests count in your usage and spend ([#665](https://github.com/TannerMidd/pi-pocket/pull/665), by [@peyloride](https://github.com/peyloride)). On an iPhone, no empty band shows over the app when the keyboard opens ([#670](https://github.com/TannerMidd/pi-pocket/pull/670), by [@aramkaplanian](https://github.com/aramkaplanian)). You can name a thinking level when you ask PiP to start a session ([#653](https://github.com/TannerMidd/pi-pocket/pull/653), by [@roneill2000](https://github.com/roneill2000)). The conversation shows which skills Pi loaded, also while its activity is folded ([#655](https://github.com/TannerMidd/pi-pocket/pull/655), by [@KShivendu](https://github.com/KShivendu)).
+
+**[0.37.2](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.37.2) · Live data for widgets.** In the web app, a widget can show what your sessions and agents do now, once you allow it. It can only read. The app asks you for each version of a widget: allow it only if you trust its scripts, as they could send what they read to others ([guide](widgets.md#live-data-your-sessions-and-agents)).
+
+**[0.37.1](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.37.1) · Unfolded phones.** The bar moves from the bottom to the left when you unfold your phone, even if it still reports the size of its cover screen. On smaller tablets with enough room, the bar moves to the left too ([#666](https://github.com/TannerMidd/pi-pocket/issues/666), reported by [@aramkaplanian](https://github.com/aramkaplanian); [#669](https://github.com/TannerMidd/pi-pocket/pull/669), by @aramkaplanian).
+
+**[0.37.0](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.37.0) · Workspaces, widgets, and your Claude plan.** Give one or more folders a name and group your sessions by it, in **Appearance → Group sessions by → Workspace**. Ask Pi for a small tool: it stays open when you change sessions, and **Tools → Widgets** has it again later ([guide](widgets.md), [#649](https://github.com/TannerMidd/pi-pocket/pull/649)). Pi can work with the Claude models of your Claude plan, through the Claude Code that you installed: run `claude auth login` on the computer that runs Pi Pocket, then open **Providers** ([features](features.md)).
+
+> [!WARNING]
+> **0.37.0 deletes the worktree folders** of linked workers that their lead accepted or archived, after 2 hours, with ignored files, uncommitted `.env` files, and the worker's scratch folder. **Clones and other repositories in those folders go too, also with work that is on no remote.** Conversations stay, and other uncommitted work of the worktree is saved on the worker's branch first. That branch is deleted only when its last commit is on a local branch of yours and nothing was saved on it. Workers that were finished before the update keep their folders until you tap **OK** in the bar at the top. If you ran a 0.37.0 beta, the old workers that it took over keep the time that it gave them, with no question. To keep all folders, turn off **Clean up finished workers' worktrees** in **Menu → App settings → Worktrees**.
+
+- **Touch screens.** Tablets and unfolded phones have a slim bar at the left with your places and widgets, and the session list is beside the chat.
+- **Linked workers.** A worker counts as finished only when none of its background jobs and subagents still run, and Pi Pocket then closes what it left running. Each one has a scratch folder for its temporary files.
+- **Fewer freezes.** Commands and file work of each agent run in a process of their own. A project folder that does not answer holds up only its own sessions. If Pi Pocket freezes for a minute, it starts again by itself.
+- **First start.** A new install starts with stock Pi, and a walkthrough turns features on ([#656](https://github.com/TannerMidd/pi-pocket/pull/656)).
+- **Smaller things.** A path in a message opens the file it means. Session rows take one line, and the top bar keeps less used buttons in the menu.
+
+With Lancet Guard off, commands that a lead sends to a linked session run without an approval card ([#657](https://github.com/TannerMidd/pi-pocket/pull/657)). Tool search is off unless you chose a setting. An update in the app does not replace Node.js: the new [Windows](windows.md#updates) or [macOS](macos.md#updates) installer does.
+
+**[0.36.12](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.36.12).** Ask Pi to save a plan, even with **Strict delegation** on. Open **Plan · v1** by the message box to copy it or request changes. In Plan mode, approve the revision you reviewed. Saving a draft does not change files or approve work ([#644](https://github.com/TannerMidd/pi-pocket/pull/644)).
+
+The web app uses smaller corners across panels, menus and buttons. You can undo an extension setting reset before saving ([#645](https://github.com/TannerMidd/pi-pocket/pull/645)). The website and docs now link to [Pi Pocket Desktop](desktop-app.md) ([#643](https://github.com/TannerMidd/pi-pocket/pull/643)).
+
+**[0.36.11](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.36.11).** With **Lead-only cards** on by default, linked workers report questions to the lead instead of asking you in a separate session. Subagents always report to their parent. To let linked workers ask you directly, turn off **Lead-only cards** in **Menu → Extensions → Agent Teams**. **Strict delegation** always keeps it on. Existing cards and tool approvals do not change ([#641](https://github.com/TannerMidd/pi-pocket/pull/641)).
+
+**[0.36.10](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.36.10).** With **Strict delegation** on, leads can now delegate tasks to **Antigravity** and manage its runs when the owner enables it and asks for it. Leads still cannot run commands or edit files directly.
 
 **[0.36.9](https://github.com/TannerMidd/pi-pocket/releases/tag/v0.36.9).** With **Strict delegation** on, leads now get relay instructions and can reply to messages and fetch attachments through their session’s connector. They can still search and read earlier messages with **Total Recall**. Leads cannot edit files or run commands. Linked workers handle those tasks ([#638](https://github.com/TannerMidd/pi-pocket/pull/638)).
 

@@ -3,6 +3,22 @@
 // panel is not a session's: it stays as it is, and its board keeps no layout. `panel-state.js` keeps the layouts (the tab's
 // first, then the device's) and shows a session's as it opens. No imports, so Node tests it.
 
+export const validWidget = (id, version) =>
+    typeof id === "string" &&
+    /^thg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id) &&
+    (version === null || (Number.isSafeInteger(version) && version > 0));
+
+/** A positive widget version from canonical decimal URL text, without leading zeros or an exponent. */
+export const parseWidgetVersion = (text) => {
+    if (typeof text !== "string" || !/^[1-9][0-9]*$/.test(text)) {
+        return Number.NaN;
+    }
+
+    const version = Number(text);
+
+    return Number.isSafeInteger(version) ? version : Number.NaN;
+};
+
 /** How many sessions' layouts a tab, and the device, keep: the ones shown longest ago go first. */
 const LAYOUT_MAX = 200;
 
@@ -39,6 +55,25 @@ export function readLayout(kept) {
     return typeof ext?.module === "string" && typeof ext.id === "string"
         ? { panel: "ext", ext: { module: ext.module, id: ext.id }, filesTab }
         : null;
+}
+
+/**
+ * The widgets that sessions showed as their panel before widgets were outside them: `[{ id, version }]` of kept pairs,
+ * each once, the one shown last at the end.
+ */
+export function widgetsOf(pairs) {
+    const found = new Map();
+
+    for (const [, layout] of pairs) {
+        const { id, version = null } = (layout?.panel === "widget" && layout.widget) || {};
+
+        if (validWidget(id, version)) {
+            found.delete(id);
+            found.set(id, version);
+        }
+    }
+
+    return [...found].map(([id, version]) => ({ id, version }));
 }
 
 /**

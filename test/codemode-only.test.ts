@@ -63,6 +63,7 @@ const mode = (value: string) => app.setExtensionSettings(owner(app), "codemode",
 before(async () => {
     mkdirSync(join(root, "data", "extensions"), { recursive: true });
     app = await openApp(model);
+    await app.setExtensionEnabled(owner(app), "tool-search.ts", true);
     // A drop-in that the owner turns on later, too long for the budget: it must follow the mode too.
     writeFileSync(
         join(root, "data", "extensions", "late.ts"),
@@ -104,7 +105,15 @@ test("Only mode declares codemode, tool search, and the tools with cards, and li
     await app.setExtensionEnabled(owner(app), "late.ts", true);
     await say(app, await newSession(app), "hello");
 
-    assert.deepEqual(declared.sort(), ["artifact", "ask", "codemode", "memory", "tool_search"]);
+    assert.deepEqual(declared.sort(), [
+        "artifact",
+        "ask",
+        "codemode",
+        "memory",
+        "read_plan",
+        "tool_search",
+        "write_plan",
+    ]);
     assert.match(sections.codemode!, /^<codemode>\nYour other tools are not declared/);
     assert.match(sections.codemode!, /## read\n.*\nParameters \(JSON Schema\): \{/);
     // Past the budget, a drop-in installed later is listed by name.

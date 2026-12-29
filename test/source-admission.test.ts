@@ -78,11 +78,13 @@ function delivery(kind: Delivery) {
         rootOf: (id: ConversationId) => id,
         parentOf: () => undefined,
         isBusy: () => false,
+        guardOff: () => false,
         isIsolatedWorkspace: () => false,
         isIsolatedConversation: () => false,
         spend: { check: () => {}, onLimitsChanged: () => () => {} },
         endedBy: () => undefined,
         pip: { ownerOf: () => undefined },
+        widgetLive: { handoff: () => {} },
         config: { subagentModels: [], users: [user], userById: () => undefined },
         agentState: () => ({ model: { provider: "fixture", modelId: "fixture" } }),
         models: { getModel: () => ({ input: ["text"] }) },
@@ -126,6 +128,10 @@ function delivery(kind: Delivery) {
             },
         }),
     } as unknown as PocketApp;
+
+    Object.assign(app, {
+        workerPrograms: { close: async () => {}, unfinished: () => false },
+    });
     const linked = new LinkedSessions(app);
     const notes = new TurnNotes(app);
     const commands = new Commands(app);

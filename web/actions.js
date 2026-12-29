@@ -38,6 +38,8 @@ export const actions = {
         ),
     /** A file or folder for the viewer. */
     view: (path) => api(`c/${current()}/view?path=${encodeURIComponent(path)}`),
+    /** The file a path in a message means: as `view`, or the files that may be it, or the nearest folder. */
+    findFile: (path) => api(`c/${current()}/view?find=1&path=${encodeURIComponent(path)}`),
     /** What changed in the session's folder: git's uncommitted changes, and Pi's edits. */
     changes: (id = current()) => api(`c/${id}/changes`),
     branches: () => api(`c/${current()}/branches`),
@@ -113,7 +115,7 @@ export const actions = {
     /** Send a message to Pi again in a fork that ends just before it: `{ text }` edits it, `{ model }` picks another model. */
     resend: (entryId, change = {}) => api(`c/${current()}/resend`, { entryId, ...change }),
     setPlan: (on) => api(`c/${current()}/plan`, { on }),
-    approvePlan: () => api(`c/${current()}/plan`, { approve: true }),
+    approvePlan: (id, revision) => api(`c/${id}/plan`, { approve: true, ...revision }),
     prompts: () => api(`c/${current()}/prompts`),
     trust: () => api(`c/${current()}/trust`),
     /** `trust`, `trust-parent`, or `distrust`, as Pi's `/trust` offers them. */
@@ -154,9 +156,10 @@ export const actions = {
             allow,
             ...(values ? { values } : {}),
         }),
-    /** `worktree`: the session works in a git worktree of its own, made from the folder. */
-    createSession: (cwd, { worktree = false } = {}) =>
-        api("sessions", { cwd, ...(worktree ? { worktree } : {}) }),
+    /** `worktree`: the session works in a git worktree of its own, made from the folder; `cancelStart(start)` stops it. */
+    createSession: (cwd, { worktree = false, start } = {}) =>
+        api("sessions", { cwd, ...(worktree ? { worktree, start } : {}) }),
+    cancelStart: (start) => api("sessions/cancel", { start }),
     updateSession: (id, patch) => api(`sessions/${id}`, patch),
     upload: (file) => api(`c/${current()}/upload?name=${encodeURIComponent(file.name)}`, file),
     fullEntry: (entryId) => api(`c/${current()}/entry/${entryId}`),
@@ -249,6 +252,7 @@ const ROW_KINDS = new Set([
     "command",
     "note",
     "turnNote",
+    "widgetSend",
     "fromPi",
 ]);
 
