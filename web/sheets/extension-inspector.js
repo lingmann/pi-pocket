@@ -13,7 +13,7 @@ import { ACCESS_WORDS, galleryAvailable } from "./gallery.js";
 import { iconOf, stateOf, summaryOf } from "./extension-library-model.js";
 
 /** What Lancet Guard does here, given the module's switch and Pi's own setting. */
-function guardNote(module, guard) {
+export function guardNote(module, guard) {
     if (!guard.available) {
         return { warn: true, text: guard.detail };
     }
@@ -39,7 +39,7 @@ function guardNote(module, guard) {
 }
 
 /** One-click on-demand setup for `specpi-lancet-guard` and its pinned LANCET Nano model. */
-function GuardModel({ owner, busy, model, onStart }) {
+export function GuardModel({ owner, busy, model, onStart }) {
     if (!model || model.state === "ready") {
         return null;
     }
@@ -132,7 +132,7 @@ function SettingChoice({ id, field, value, disabled, invalid, describedBy, onCha
 
 /**
  * A module's settings (`web.settings`), for the owner: each field as the module declared it, saved together. A secret
- * shows only whether it is set; typing a new one replaces it, and Clear puts its default back.
+ * shows only whether it is set; typing a new one replaces it, and resetting puts its default back.
  */
 function ModuleSettings({ module, onChanged }) {
     const [shown, setShown] = useState(null);
@@ -257,38 +257,37 @@ function ModuleSettings({ module, onChanged }) {
     return html`<div class="ext-settings">
         ${shown.fields.map((field) => {
             const secret = field.type === "text" && field.secret;
-            const cleared = secret && draft[field.name] === null;
+            const cleared = draft[field.name] === null;
             const id = fieldId(field.name);
             const wrong = invalid === field.name;
             const range =
                 field.type === "number" && (field.min !== undefined || field.max !== undefined)
                     ? `From ${field.min ?? "any"} to ${field.max ?? "any"}`
                     : undefined;
-            const hint = cleared
-                ? "Clears on save"
-                : secret && shown.set.includes(field.name)
-                  ? "Set: type to replace"
-                  : (field.placeholder ?? "");
+            const hint =
+                cleared && secret
+                    ? "Clears on save"
+                    : secret && shown.set.includes(field.name)
+                      ? "Set: type to replace"
+                      : (field.placeholder ?? "");
 
+            const action = cleared
+                ? `Undo reset of ${field.label}`
+                : secret
+                  ? `Clear ${field.label} on save`
+                  : `Reset ${field.label} to default on save`;
             const reset =
                 shown.set.includes(field.name) &&
-                (cleared
-                    ? html`<button
-                          class="button small"
-                          title="Keep the saved value"
-                          disabled=${busy}
-                          onClick=${() => undo(field.name)}
-                      >
-                          Undo
-                      </button>`
-                    : html`<button
-                          class="button small"
-                          title="Put its default back"
-                          disabled=${busy}
-                          onClick=${() => set(field.name, null)}
-                      >
-                          ${secret ? "Clear" : "Default"}
-                      </button>`);
+                html`<button
+                    type="button"
+                    class="icon-button ext-setting-reset"
+                    title=${action}
+                    aria-label=${action}
+                    disabled=${busy}
+                    onClick=${() => (cleared ? undo(field.name) : set(field.name, null))}
+                >
+                    ${cleared ? "Undo" : html`<${Icon} name="reload" size=${16} />`}
+                </button>`;
 
             return html`<div class="setting wrap" key=${field.name}>
                 <div class="grow">
@@ -431,6 +430,60 @@ const CLAUDE_RISK =
 const CLAUDE_ON =
     "On at your own risk: Anthropic's terms and its help pages disagree on using a subscription in third-party apps.";
 
+/** What a switch asks before it acts: `{ text, keep, go }`, or null when it acts at once. */
+export function switchQuestion(module) {
+    const dropIn = module.source === "drop-in";
+
+    if (module.enabled) {
+        return !dropIn && module.file === "guard.ts"
+            ? {
+                  text: "bash, background, write, and edit calls will run without checks in every session here. Pi's own setting stays as it is.",
+                  keep: "Keep it on",
+                  go: "Turn off",
+              }
+            : null;
+    }
+
+    if (dropIn) {
+        return {
+            text: "It runs inside the server with your rights, in every session. Lancet Guard does not check its code. Turn it on only if you trust its code.",
+            keep: "Not now",
+            go: "Turn on",
+        };
+    }
+
+    return module.file === CLAUDE_BILLING
+        ? { text: CLAUDE_RISK, keep: "Not now", go: "Turn on" }
+        : null;
+}
+
+/** The question itself, under the switch that asked. Focus goes to the answer that changes nothing (`cancel`). */
+export function SwitchQuestion({ module, cancel, busy, onKeep, onGo }) {
+    const { text, keep, go } = switchQuestion(module);
+    const id = `ext-confirm-${module.file.replace(/\W/g, "-")}`;
+
+    return html`<div
+        class=${module.enabled ? "guard-confirm" : "ext-confirm"}
+        role="alertdialog"
+        aria-label=${`${go} ${module.title}?`}
+        aria-describedby=${id}
+        onKeyDown=${(event) => {
+            if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229) {
+                event.preventDefault();
+                event.stopPropagation();
+                onKeep();
+            }
+        }}
+    >
+        <strong>${`${go} ${module.title}?`}</strong>
+        <span id=${id}>${text}</span>
+        <div class="sheet-actions">
+            <button class="button small" ref=${cancel} onClick=${onKeep}>${keep}</button>
+            <button class="button small primary" disabled=${busy} onClick=${onGo}>${go}</button>
+        </div>
+    </div>`;
+}
+
 const NEW_PROFILE_NOTES = {
     "agent-teams.ts": "Enabling does not start sessions or call models.",
     "pocket-relay.ts": "No connections or credentials are used until you add a connector in Relay.",
@@ -465,7 +518,6 @@ function Inspector({ module, data, onChanged, installed, galleryManaged = false 
     const slug = module.file.replace(/\.ts$/, "");
     const here = browserModuleState(slug);
     const customSettings = owner && module.enabled ? moduleSettingsSheet(slug) : null;
-    const guardOff = guard && module.enabled;
     const unknown = dropIn && galleryAvailable() && installed === undefined;
     const restrictEnable = unknown || installed?.revoked != null;
     const state = stateOf(module);
@@ -484,7 +536,8 @@ function Inspector({ module, data, onChanged, installed, galleryManaged = false 
         !galleryManaged &&
         owner &&
         !module.required &&
-        (guardOff || (!module.enabled && !restrictEnable && (dropIn || claude)));
+        (module.enabled || !restrictEnable) &&
+        switchQuestion(module) !== null;
 
     useBack(showConfirm, () => setConfirm(false));
     useEffect(() => {
@@ -517,7 +570,7 @@ function Inspector({ module, data, onChanged, installed, galleryManaged = false 
     const path = `extensions/${encodeURIComponent(module.file)}`;
 
     const toggle = (event) => {
-        if (guardOff || (!module.enabled && (dropIn || claude))) {
+        if (switchQuestion(module)) {
             trigger.current = event.currentTarget;
             setConfirm(!confirm);
         } else {
@@ -626,40 +679,13 @@ function Inspector({ module, data, onChanged, installed, galleryManaged = false 
             html`<p class="error-box small">The gallery revoked this version: ${installed.revoked}</p>`
         }
         <${Collapse} open=${showConfirm} ms=${130} className="ext-confirm-wrap">
-            ${() => html`<div
-                class=${guardOff ? "guard-confirm" : "ext-confirm"}
-                role="alertdialog"
-                aria-label=${`Turn ${guardOff ? "off" : "on"} ${module.title}?`}
-                aria-describedby="ext-confirm-description"
-                onKeyDown=${(event) => {
-                    if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229) {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        setConfirm(false);
-                    }
-                }}
-            >
-                <strong>Turn ${guardOff ? "off" : "on"} ${module.title}?</strong>
-                <span id="ext-confirm-description">${
-                    guardOff
-                        ? "bash, background, write, and edit calls will run without checks in every session here. Pi's own setting stays as it is."
-                        : claude
-                          ? CLAUDE_RISK
-                          : "It runs inside the server with your rights, in every session. Lancet Guard does not check its code. Turn it on only if you trust its code."
-                }</span>
-                <div class="sheet-actions">
-                    <button class="button small" ref=${cancel} onClick=${() => setConfirm(false)}>
-                        ${guardOff ? "Keep it on" : "Not now"}
-                    </button>
-                    <button
-                        class="button small primary"
-                        disabled=${busy}
-                        onClick=${() => mutate(path, { enabled: !guardOff })}
-                    >
-                        ${guardOff ? "Turn off" : "Turn on"}
-                    </button>
-                </div>
-            </div>`}
+            ${() => html`<${SwitchQuestion}
+                module=${module}
+                cancel=${cancel}
+                busy=${busy}
+                onKeep=${() => setConfirm(false)}
+                onGo=${() => mutate(path, { enabled: !module.enabled })}
+            />`}
         <//>
         ${module.error && html`<div class="error-box small">${module.error}</div>`}
         ${module.enabled && here?.status === "failed" && html`<div class="error-box small">In this browser: ${here.error}. Edit the module or reload the page to try again.</div>`}

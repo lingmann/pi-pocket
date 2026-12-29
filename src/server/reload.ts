@@ -46,6 +46,7 @@ const ORDER = [
     "prompt.ts",
     "freehand.ts",
     "artifacts.ts",
+    "things.ts",
     "browser.ts",
     "diagrams.ts",
     "subagents.ts",
@@ -56,6 +57,7 @@ const ORDER = [
     "goals.ts",
     "plan.ts",
     "anthropic-subscription.ts",
+    "claude-code.ts",
     "guard.ts",
     "codemode.ts",
     "memory.ts",
@@ -85,9 +87,12 @@ const ORDER = [
 export const BUILT_IN_MODULES: ReadonlySet<string> = new Set(
     ORDER.map((file) => file.replace(/\.ts$/, "")),
 );
-/** Modules the app cannot work without: always on. */
-const REQUIRED = new Set(["prompt.ts"]);
-/** Fallback for profiles with no saved choice. ConfigStore seeds new-profile defaults; drop-ins stay off. */
+/** Always on: the module the app cannot work without, and the one that only holds the settings of a provider. */
+const REQUIRED = new Set(["prompt.ts", "claude-code.ts"]);
+/**
+ * The built-in modules that are off in a profile older than 0.37.0 with no saved choice. In a newer profile every module
+ * is off until the owner turns it on (`cleanSlate` in `config.ts`). Drop-ins are off in both.
+ */
 const OFF_BY_DEFAULT = new Set([
     "freehand.ts",
     "guard.ts",
@@ -98,6 +103,7 @@ const OFF_BY_DEFAULT = new Set([
     "pocket-relay.ts",
     "relay-triage.ts",
     "run-outcomes.ts",
+    "tool-search.ts",
     "gondolin.ts",
     "hush.ts",
     "pippen-voice.ts",
@@ -107,6 +113,7 @@ const TITLES: Record<string, string> = {
     "prompt.ts": "System prompt",
     "freehand.ts": "Freehand (experimental)",
     "artifacts.ts": "Artifacts",
+    "things.ts": "Widgets",
     "browser.ts": "Browser",
     "diagrams.ts": "Diagrams",
     "subagents.ts": "Subagents",
@@ -117,6 +124,7 @@ const TITLES: Record<string, string> = {
     "goals.ts": "Done when",
     "plan.ts": "Plan mode",
     "anthropic-subscription.ts": "Claude subscription billing",
+    "claude-code.ts": "Claude Code",
     "guard.ts": "Lancet Guard",
     "codemode.ts": "Codemode",
     "memory.ts": "Memory",
@@ -152,12 +160,15 @@ export const RESERVED_EXTENSIONS = /^(pocket-.*|coding-tools)$/;
 /** The tools of Pi Durable's coding tools and of the built-in modules, kept in step with what they install by hand. */
 export const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
     "read",
+    "read_plan",
+    "write_plan",
     "write",
     "edit",
     "bash",
     "artifact",
     // Not a tool since 0.28.0, but kept: old sessions hold its calls, and a drop-in must not take the name (`legacyInline`).
     "artifact_inline",
+    "widget",
     "browser",
     "subagent",
     "team",

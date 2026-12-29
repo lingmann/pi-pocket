@@ -70,6 +70,8 @@ import type {
  * types (with `@since`) or here.
  */
 type Internal =
+    | "projectPrompt"
+    | "folderRead"
     | "pip"
     | "pipCompaction"
     | "gallery"
@@ -88,6 +90,8 @@ type Internal =
     | "victorReplyMode"
     | "surfaces"
     | "canSteer"
+    | "canDriveDesign"
+    | "canDraftPlan"
     | "toolNames"
     | "stopToolCall"
     | "waitsForLimit"
@@ -96,7 +100,8 @@ type Internal =
     | "redactHidden"
     | "stopGate"
     | "runtimeFacts"
-    | "transcriptRecall";
+    | "transcriptRecall"
+    | "things";
 
 type PublicHost = Pick<PocketHost, keyof Host>;
 

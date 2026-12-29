@@ -72,6 +72,7 @@ before(async () => {
             return fauxAssistantMessage([fauxText("done")]);
         }),
     );
+    await app.setExtensionEnabled(owner(app), "tool-search.ts", true);
     writeFileSync(join(work, "notes.txt"), "readable notes");
 });
 after(async () => {
@@ -95,12 +96,14 @@ test("strict delegation is opt-in and reversible for existing sessions and forks
         "ask",
         "codemode",
         "read",
+        "read_plan",
         "team",
         "tool_search",
         "transcript_read",
         "transcript_search",
         "ui",
         "watch_pr",
+        "write_plan",
     ]);
     assert.equal(system?.sections?.subagents, undefined);
     assert.equal(system?.sections?.gondolin_sandbox, undefined);

@@ -600,8 +600,6 @@ test("long polling delivers the stream's events, resends until acknowledged, and
 test("the owner turns extensions off and on, the guard follows its switch, and the choice survives a restart", async () => {
     const module = (file: string) => app.loader.list().find((each) => each.file === file)!;
 
-    assert.equal(module("victor-reply-style.ts").title, "Victor reply style");
-
     // Lancet Guard is off until the owner turns it on.
     assert.equal(module("guard.ts").enabled, false);
     assert.ok(!app.loader.extensionNames().includes("pocket-guard"));
@@ -3625,16 +3623,19 @@ test("access holds: a refused tab hears nothing, narrowed access evicts, removal
         writeFileSync(join(work, "inside.png"), png);
         writeFileSync(join(root, "outside.png"), png);
         assert.equal(
-            app.workspace.conversationFile(vee, id, "inside.png"),
+            await app.workspace.conversationFile(vee, id, "inside.png"),
             realpathSync(join(work, "inside.png")),
         );
-        assert.throws(
-            () => app.workspace.conversationFile(vee, id, join(root, "outside.png")),
+        await assert.rejects(
+            app.workspace.conversationFile(vee, id, join(root, "outside.png")),
             /not found/,
         );
-        assert.throws(() => app.workspace.conversationFile(vee, id, "../outside.png"), /not found/);
+        await assert.rejects(
+            app.workspace.conversationFile(vee, id, "../outside.png"),
+            /not found/,
+        );
         assert.equal(
-            app.workspace.conversationFile(owner(), id, join(root, "outside.png")),
+            await app.workspace.conversationFile(owner(), id, join(root, "outside.png")),
             join(root, "outside.png"),
         );
 

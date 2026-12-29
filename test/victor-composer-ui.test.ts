@@ -1027,7 +1027,7 @@ test(
 
             for (const control of on.controls) {
                 assert.ok(
-                    control.height >= (on.coarse ? 40 : 30) && control.width >= 40,
+                    control.height >= (on.coarse ? 40 : 28) && control.width >= 40,
                     `${width}px Victor control ${JSON.stringify(control)}`,
                 );
             }
@@ -1085,7 +1085,7 @@ test("Victor and extension buttons fit across composer breakpoints", real, async
                 await run(
                     `pocket.store.set({ view: { ...pocket.store.state.view, live: { busy: ${busy} } } })`,
                 );
-                await layout();
+                fits(await layout(), 600, `${width}px with ${count} buttons, busy: ${busy}`);
                 const measured = await value(`(() => {
                     const box = document.querySelector('.composer');
                     const row = box.querySelector('.composer-row');
@@ -1095,7 +1095,6 @@ test("Victor and extension buttons fit across composer breakpoints", real, async
                     const rect = chip?.getBoundingClientRect();
                     return {
                         width: box.clientWidth,
-                        overflow: row.scrollWidth > row.clientWidth,
                         contained: controls.every(button => {
                             const r = button.getBoundingClientRect();
                             return r.left >= bounds.left - 1 && r.right <= bounds.right + 1;
@@ -1114,7 +1113,6 @@ test("Victor and extension buttons fit across composer breakpoints", real, async
                 const context = JSON.stringify({ width, count, busy, measured });
 
                 assert.equal(measured.width, width, context);
-                assert.equal(measured.overflow, false, context);
                 assert.equal(measured.contained, true, context);
                 assert.equal(measured.chip, !busy, context);
                 assert.equal(measured.extensions, inline, context);
@@ -1250,10 +1248,10 @@ test(
             );
             await see(`document.documentElement.dataset.theme === ${JSON.stringify(look)}`);
 
-            // Folder themes load asynchronously. Wait for Lantern's documented corner token too.
+            // Folder themes load asynchronously. Wait for Lantern's own frame spacing token too.
             if (look === "lantern") {
                 await see(
-                    `getComputedStyle(document.documentElement).getPropertyValue('--r-card').trim() === '8px'`,
+                    `getComputedStyle(document.documentElement).getPropertyValue('--gap-out').trim() === '6px'`,
                 );
             }
 

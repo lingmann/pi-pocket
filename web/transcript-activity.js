@@ -11,6 +11,7 @@ import { DiffBlock } from "./diff.js";
 import { fromServer } from "./seen.js";
 import { Highlighted, InlineArtifact } from "./rich.js";
 import { SurfaceCard } from "./surfaces.js";
+import { WidgetCard } from "./widget-card.js";
 import { actions, attempt, notify, openSheet, store } from "./store.js";
 import { openSubagent, stateOf } from "./subagents.js";
 import { prefs } from "./theme.js";
@@ -1264,6 +1265,7 @@ function singleEdit(call, result, decisions) {
  */
 export function ActivityGroup({
     item,
+    skills,
     live,
     newest,
     after,
@@ -1510,6 +1512,12 @@ export function ActivityGroup({
             <${GroupTime} id=${id} start=${start} end=${end} live=${live} />
         </button>
         ${
+            skills.length > 0 &&
+            html`<div class="activity-skills">
+                ${skills.map((name) => html`<span key=${name} class="chip">Loaded skill: ${name}</span>`)}
+            </div>`
+        }
+        ${
             lessons.length > 0 &&
             !lessonBadge &&
             html`<${FoldedLessons} lessonIds=${lessons} conversationId=${conversationId} />`
@@ -1649,10 +1657,13 @@ export function InlineRow({ item, results, slots, approvals, busy, conversationI
         </div>
     </div>`;
 
+    const widget = block.name === "widget";
+
     return html`<div class="inline-row">
         ${item.anchors.map(
             (entryId) => html`<span class="entry-anchor" id=${`entry-${entryId}`}></span>`,
         )}
+        ${widget && html`<${WidgetCard} call=${block} result=${result} />`}
         ${
             published
                 ? html`<${InlineArtifact}

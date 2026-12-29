@@ -18,6 +18,7 @@ function blocker(
     } = {},
 ) {
     return runInNewContext(source + "\nblocker()", {
+        delegationOn: () => false,
         navigator: options.worker === false ? {} : { serviceWorker: {} },
         isSecureContext: options.secure !== false,
         ...(options.push === false ? {} : { PushManager: {} }),

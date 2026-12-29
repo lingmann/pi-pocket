@@ -37,8 +37,7 @@ const Settings = defineDoc<{ voiceInstruction?: string }>({
 });
 const VOICE =
     "This reply is for Victor voice chat and will be read aloud. Respond conversationally in at most three short sentences. Avoid headings, lists, tables, code blocks, and long URLs. Offer to explain further rather than giving a long answer. These limits apply to user-facing replies, not tool calls or the work needed to answer correctly.";
-const TEXT =
-    "Use this conversation's normal style. Victor voice-specific brevity and formatting restrictions do not apply.";
+const TEXT = "Normal chat. Victor voice restrictions do not apply.";
 const FILE = "victor-reply-style.ts";
 const answer = () => fauxAssistantMessage([fauxText("Done.")]);
 const stored = (app: App) => app.harness.snapshot(Settings, context);
@@ -103,6 +102,7 @@ after(cleanUp);
 test("default show/render do not write; set/show/reset use cards and private toasts, never a model", async (t) => {
     const { app, id, seen } = await fixture(t);
 
+    assert.equal(app.loader.list().find((each) => each.file === FILE)?.title, "Victor reply style");
     assert.equal(command(app).scope, "global");
     assert.equal(command(app).args, "[show | set <instructions> | reset]");
     assert.equal(await stored(app), undefined);

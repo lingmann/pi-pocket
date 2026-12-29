@@ -29,7 +29,7 @@
         <meta property="og:image:height" content="630" />
         <meta
             property="og:image:alt"
-            content="Pi Pocket — Your Pi coding agent, from any browser. The same demo shipping fix on a computer and a phone."
+            content="Pi Pocket — Your Pi coding agent, from any browser. A computer and a phone show the same one-line fix for free shipping at $50."
         />
         <meta name="twitter:card" content="summary_large_image" />
     </head>
@@ -109,8 +109,9 @@
                     </div>
                     <div class="platforms">
                         Node.js 22.19+
-                        <a href="#cmd-installers"
-                            >Desktop installers <span aria-hidden="true">→</span></a
+                        <a href="#cmd-installers">Installers</a>
+                        <a href="https://github.com/TannerMidd/pi-pocket-desktop"
+                            >Desktop (alpha) <span aria-hidden="true">↗</span></a
                         >
                     </div>
                 </div>
@@ -123,32 +124,32 @@
                         </defs>
                         <rect width="100%" height="100%" fill="url(#grid)" />
                     </svg>
-                    <a class="screen" href="shots/034/desktop.webp" data-zoom>
+                    <a class="screen" href="shots/hero/desktop.webp" data-zoom>
                         <img
-                            src="shots/034/desktop.webp"
+                            src="shots/hero/desktop.webp"
                             width="2400"
                             height="1648"
                             fetchpriority="high"
-                            alt="Pi Pocket on desktop: Riley asks Pi to fix free shipping at $50. Pi changes the comparison and runs the tests."
+                            alt="Pi Pocket in a desktop browser: Pi fixes the $50 free shipping rule and runs the tests."
                         />
                     </a>
-                    <a class="phone" href="shots/034/chat-phone.webp" data-zoom>
+                    <a class="phone" href="shots/hero/phone.webp" data-zoom>
                         <img
-                            src="shots/034/chat-phone.webp"
+                            src="shots/hero/phone.webp"
                             width="840"
                             height="1790"
                             fetchpriority="high"
-                            alt="The same demo session on a phone, with the one-line diff and three passing tests."
+                            alt="The same session on a phone, showing the one-line diff and three passing tests."
                         />
                     </a>
                     <figcaption>
                         Demo
                         <a
-                            href="shots/034/desktop.webp"
+                            href="shots/hero/desktop.webp"
                             data-zoom="Desktop demo session: Pi fixes the free shipping rule."
                             >Desktop <span aria-hidden="true">↗</span></a
                         ><a
-                            href="shots/034/chat-phone.webp"
+                            href="shots/hero/phone.webp"
                             data-zoom="Phone demo session: Pi fixes the same free shipping rule."
                             >Phone <span aria-hidden="true">↗</span></a
                         >
@@ -276,11 +277,10 @@
                         Owners can check disk use and remove eligible worktrees by hand. Automatic
                         cleanup of idle archived sessions is off by default; it removes only clean
                         worktrees from their own archived sessions after a chosen wait, keeping
-                        sessions and branches. Separately, finished-worker cleanup is on by default
-                        for newly created linked workers: after explicit lead acceptance or manual
-                        archive, a clean worktree is released after 2 hours of inactivity unless the
-                        owner changes the delay. Completion, agent archive, or idleness alone do not
-                        start release. The branch and read-only history stay.
+                        sessions and branches. Separately, finished-worker cleanup is on by default:
+                        2 hours after a lead accepts or archives a linked worker, its worktree goes,
+                        or as soon as nothing uses it. Uncommitted work is saved in Git first. The
+                        owner can change the delay. The branch and read-only history stay.
                     </p>
                     <h3 id="antigravity">Follow Antigravity runs</h3>
                     <p>
@@ -474,8 +474,17 @@ pi-pocket</code></pre>
                             >Windows &amp; macOS installers <span aria-hidden="true">↗</span></a
                         >
                         <p>
-                            Both include Node.js and are unsigned. See the platform guides for
-                            verification and first launch.
+                            Both open the web app in its own window. They include Node.js and are
+                            unsigned. See the platform guides for verification and first launch.
+                        </p>
+                        <a
+                            class="more"
+                            href="https://github.com/TannerMidd/pi-pocket-desktop/releases"
+                            >Pi Pocket Desktop (alpha) <span aria-hidden="true">↗</span></a
+                        >
+                        <p>
+                            Native app for Linux x86_64, Windows x64 and Apple silicon. Back up
+                            <code>~/.pi-pocket</code> first. The local server shares your data.
                         </p>
                     </div>
                     <nav class="guides" aria-label="Installation guides">
@@ -511,7 +520,8 @@ pi-pocket</code></pre>
                         <h3>Pick your model and project</h3>
                         <p>
                             Use an existing Pi sign-in or connect a provider under Providers. Start
-                            a session in your project folder and pick a model.
+                            a session in your project folder and pick a model. A new install starts
+                            with its features off: the walkthrough turns on those you want.
                         </p>
                     </li>
                 </ol>
@@ -529,7 +539,8 @@ pi-pocket</code></pre>
                     ><a href="architecture.html">Architecture</a
                     ><a href="durable.html">Durable guide</a
                     ><a href="https://github.com/TannerMidd/pi-pocket#readme">README</a
-                    ><a href="https://github.com/TannerMidd/pi-pocket/releases">Releases</a>
+                    ><a href="https://github.com/TannerMidd/pi-pocket/releases">Releases</a
+                    ><a href="https://github.com/TannerMidd/pi-pocket-desktop">Pi Pocket Desktop</a>
                 </nav>
                 <nav aria-label="Credits">
                     <a href="https://github.com/TannerMidd/pi-pocket/blob/main/LICENSE"
@@ -544,10 +555,10 @@ pi-pocket</code></pre>
         </footer>
         <dialog aria-label="Screenshot">
             <form method="dialog">
-                <a href="shots/034/desktop.webp">Full size <span aria-hidden="true">↗</span></a
+                <a href="shots/hero/desktop.webp">Full size <span aria-hidden="true">↗</span></a
                 ><button type="submit" autofocus>Close <span aria-hidden="true">×</span></button>
             </form>
-            <img src="shots/034/desktop.webp" alt="Pi Pocket demo on desktop" />
+            <img src="shots/hero/desktop.webp" alt="Pi Pocket demo on desktop" />
         </dialog>
     </body>
 </html>

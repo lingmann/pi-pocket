@@ -93,6 +93,7 @@ const Ask = defineExtension({ name: "pocket-ask" });
 const Surfaces = defineExtension({ name: "pocket-surfaces" });
 // Nor does a subagent reopen its own or parent's transcript (`transcript-recall.ts`).
 const TranscriptRecallExt = defineExtension({ name: "pocket-transcript-recall" });
+const PlanDrafts = defineExtension({ name: "pocket-plan-drafts" });
 
 /** Longest subagent answer placed directly into the parent transcript before head+tail clipping. */
 const MAX_SUBAGENT_REPORT = 6_000;
@@ -2061,20 +2062,37 @@ export default function createSubagents(host: PocketHost, web?: ExtensionWeb) {
                     return found;
                 }, context);
                 const now = api.now();
-                const lines = shown.map(
-                    (each) =>
+                const lines = shown.map((each) => {
+                    const waits = host.approvals.forConversation(each.record.conversationId);
+                    const hidden = waits.filter((call) => call.ownerOnly);
+                    const live = each.live;
+                    const visible =
+                        !live || !hidden.length
+                            ? live
+                            : {
+                                  ...live,
+                                  tools: live.tools?.filter(
+                                      (tool) =>
+                                          !hidden.some(
+                                              (call) =>
+                                                  call.taskId === tool.taskId ||
+                                                  call.callId === tool.callId,
+                                          ),
+                                  ),
+                              };
+
+                    return (
                         statusLine(
                             each.name,
                             each.record,
-                            each.live,
-                            host.approvals
-                                .forConversation(each.record.conversationId)
-                                .map((call) => call.tool),
+                            visible,
+                            waits.filter((call) => !call.ownerOnly).map((call) => call.tool),
                             lastAt.get(each.name),
                             now,
                             stalledMs(),
-                        ) + each.waiting,
-                );
+                        ) + each.waiting
+                    );
+                });
                 const counted = Object.entries(rest).map(([how, count]) => `${count} ${how}`);
 
                 if (counted.length > 0) {
@@ -2228,7 +2246,14 @@ export default function createSubagents(host: PocketHost, web?: ExtensionWeb) {
                           ).values(),
                       ]
                     : [];
-            const removed = [SubagentTools, AgentTeams, Ask, Surfaces, TranscriptRecallExt];
+            const removed = [
+                SubagentTools,
+                AgentTeams,
+                Ask,
+                Surfaces,
+                TranscriptRecallExt,
+                PlanDrafts,
+            ];
             // Marked tools this session enables, of the extensions a subagent keeps: a tool it disabled stays out.
             const kept = new Set(
                 parent.extensions
@@ -2354,7 +2379,7 @@ export default function createSubagents(host: PocketHost, web?: ExtensionWeb) {
 
                     await configure(tx, child.id, {
                         extensions,
-                        instructions: `You are the subagent "${name}". You work for another agent, not directly for a person, although a person may open your conversation and talk to you. Answer requests completely but concisely: your final answer is what gets reported back.`,
+                        instructions: `You are the subagent "${name}". You work for another agent, not directly for a person, although a person may open your conversation and talk to you. Report questions and blockers to your parent agent. Answer requests completely but concisely: your final answer is what gets reported back.`,
                         ...(model === undefined ? {} : { model }),
                         ...(thinking === undefined ? {} : { thinkingLevel: thinking }),
                         ...(tools === undefined ? {} : { tools }),

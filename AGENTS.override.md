@@ -12,6 +12,12 @@ Keep all Victor and fork-maintenance scripts under `scripts/victor/` so they rem
 
 Keep Victor fork-specific tests directly under `test/` and name them `victor-<behavior>.test.ts`, including fork-maintenance tests (for example, `victor-fork-workflow.test.ts`). This keeps them distinct from upstream tests and included in automatic Victor test discovery.
 
+## Keeping the fork close to upstream
+
+- Default to upstream's implementation. Change a shared file only to prevent a concrete Victor regression or preserve a documented fork requirement. Keep each change as small as possible. Skip cosmetic edits, rewording, unrelated fixes, and new abstractions to hide fork differences.
+- Keep Victor behavior, documentation, and tests in fork-owned files wherever possible. In upstream tests, adjust only the expectations or setup that conflict with an intentional fork difference. Preserve upstream coverage; put Victor-specific assertions in `test/victor-*.test.ts`.
+- During an upstream merge, review automatically merged code as well as conflicts. Before committing, compare the staged result with the incoming commit (`git diff --cached MERGE_HEAD`), not just with the previous fork tip. Remove overrides that upstream has made unnecessary and verify the affected behavior.
+
 ## Upstream workflow review
 
 Review the incoming workflow summary and diff printed by `just upstream-update` before merging. The fork's `Pages` workflow (`pages.yml`) is intentionally disabled through GitHub settings; prefer keeping upstream YAML unchanged when a workflow can simply remain disabled on the fork.
